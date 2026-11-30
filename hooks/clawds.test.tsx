@@ -30,38 +30,24 @@ function engine(on: any, files: Record<string, string>, toasts: string[]) {
   on('process.run', () => ({ value: { exitCode: 0, stdout: '', stderr: '' } }))
 }
 
-test('the crew grid shows each unlocked Clawd and its number puts it on the card (desktop)', async ($, on) => {
+test('the level card is one short drawing: no crew names, nothing to press (desktop)', async ($, on) => {
   const files = { [TODO]: ['# To-do', ...done(20)].join('\n') }
   engine(on, files, [])
-  const stored: Record<string, unknown> = {}
-  on('store.get', (_: any, e: any) => ({ value: stored[e.key] }))
-  on('store.set', (_: any, e: any) => {
-    stored[e.key] = e.value
-    return { value: undefined }
-  })
   await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
   const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
   const svgs: any[] = await ui.findAll({ type: 'Svg' })
-  const hero = () => ui.findAll({ type: 'Svg' }).then((all: any[]) => all[0]?.props?.alt ?? '')
-  expect(svgs[0]?.props?.alt).toContain('Level 6')
-  expect(svgs[0]?.props?.alt).toContain('Crew: 6 of 40 unlocked')
-  expect(svgs[0]?.props?.source).toContain('CREW')
-  // the crew grid: 6 unlocked crew mates and 3 locked previews, each its own drawing
-  expect(svgs.length).toBe(1 + 6 + 3)
-  expect(svgs[6]?.props?.alt).toBe('Shipwright, level 6')
-  expect(svgs[7]?.props?.alt).toBe('Locked until level 7')
-  expect(await ui.find({ type: 'Button', key: 'crew-7' })).toBeUndefined()
-  expect((await ui.find({ type: 'Text', text: /31 MORE CREW MATES/ }))?.text).toContain('31')
-  expect(await ui.find({ type: 'Button', text: /ON DECK/ })).toBeUndefined()
-  // press a crew mate's number to put it on the card; press again to go back to the latest
-  expect(await ui.find({ type: 'Text', text: '●6' })).toBeDefined()
-  await ui.press({ key: 'crew-3' })
-  expect(await ui.find({ type: 'Text', text: '●3' })).toBeDefined()
-  expect(await ui.find({ type: 'Text', text: '●6' })).toBeUndefined()
-  expect(await hero()).toContain('On deck: Lookout')
-  expect(stored.crewPick).toBe(3)
-  await ui.press({ key: 'crew-3' })
-  expect(await hero()).toContain('On deck: Shipwright')
+  expect(svgs.length).toBe(1)
+  const card = svgs[0]?.props
+  expect(card?.alt).toContain('Level 6')
+  expect(card?.alt).toContain('Crew: 6 of 40 unlocked')
+  expect(card?.source).toContain('CREW')
+  // short: at most a quarter of a tall sidebar at its design width
+  expect(Number(card?.source.match(/viewBox="0 0 \d+ (\d+)"/)?.[1])).toBeLessThanOrEqual(140)
+  for (const name of ['Shipwright', 'SHIPWRIGHT', 'Swordsman', 'SWORDSMAN', 'NEXT:']) expect(card?.source).not.toContain(name)
+  expect(card?.alt).not.toContain('Shipwright')
+  const buttons: any[] = await ui.findAll({ type: 'Button' })
+  expect(buttons.some(b => String(b.key).startsWith('crew-'))).toBe(false)
+  expect(await ui.find({ type: 'Progress' })).toBeUndefined()
   await ui.unmount()
 })
 
@@ -75,6 +61,6 @@ test('crossing a level toasts the new Clawd (terminal)', async ($, on) => {
   const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
   const key = (await ui.findAll({ type: 'Button' })).find((b: any) => String(b.key).startsWith('next-'))?.key ?? ''
   await ui.press({ key })
-  expect(toasts.some(t => t.includes('Level 3! New crew mate: Lookout'))).toBe(true)
+  expect(toasts.some(t => t === 'Level 3! New crew mate unlocked')).toBe(true)
   await ui.unmount()
 })

@@ -50,17 +50,18 @@ const busy = atom({ plugin: 'wiki-sidebar', key: 'busy' } as const, false)
 const showDone = atom({ plugin: 'wiki-sidebar', key: 'showDone' } as const, false)
 const meetings = atom({ plugin: 'wiki-sidebar', key: 'meetings' } as const, null, { shape: 'meetings-1' })
 const meetingsBusy = atom({ plugin: 'wiki-sidebar', key: 'meetingsBusy' } as const, false)
-// To-dos open by default, meetings folded: both toggle from their section header.
+// To-dos and meetings both open by default: both toggle from their section header.
 const todosOpen = atom({ plugin: 'wiki-sidebar', key: 'todosOpen' } as const, true)
-const meetingsOpen = atom({ plugin: 'wiki-sidebar', key: 'meetingsOpen' } as const, false)
+const meetingsOpen = atom({ plugin: 'wiki-sidebar', key: 'meetingsOpen' } as const, true)
+// Each list shows its first few; the rest unfold, so the card, to-dos and meetings all fit in view.
+const showAllTodos = atom({ plugin: 'wiki-sidebar', key: 'showAllTodos' } as const, false)
+const showAllMeetings = atom({ plugin: 'wiki-sidebar', key: 'showAllMeetings' } as const, false)
+const LIST_PEEK = 3
 const showPastMeetings = atom({ plugin: 'wiki-sidebar', key: 'showPastMeetings' } as const, false)
 const showMeetingsHandled = atom({ plugin: 'wiki-sidebar', key: 'showMeetingsHandled' } as const, false)
 // Meetings marked done or skipped: the session's copy of what $.store keeps across sessions.
 const meetingLog = atom({ plugin: 'wiki-sidebar', key: 'meetingLog' } as const, {} as MeetingLog, { shape: 'meeting-log-1' })
 const LOG_KEY = 'meetingLog'
-// The crew mate shown big on the game card: a level picked from the crew row, or null for the latest unlocked.
-const crewPick = atom({ plugin: 'wiki-sidebar', key: 'crewPick' } as const, null as number | null)
-const PICK_KEY = 'crewPick'
 // Re-read the calendar at the end of a turn when the last read is older than this.
 const MEETINGS_TTL_MS = 15 * 60 * 1000
 
@@ -227,9 +228,9 @@ function celebrate($: any, xpBefore: number, xpAfter: number, what: string) {
   const levelBefore = levelOf(xpBefore)
   const levelAfter = levelOf(xpAfter)
   if (levelAfter > levelBefore && levelAfter <= CLAWDS.length) {
-    void $.ui.toast(`Level ${levelAfter}! New crew mate: ${clawdFor(levelAfter).name}`)
+    void $.ui.toast(`Level ${levelAfter}! New crew mate unlocked`)
   } else if (levelAfter > levelBefore) {
-    void $.ui.toast(`Level ${levelAfter}! The ${clawdFor(levelAfter).name} still rules the crew`)
+    void $.ui.toast(`Level ${levelAfter}!`)
   } else {
     void $.ui.toast(`${what}: +${xpAfter - xpBefore} XP`)
   }
@@ -349,25 +350,6 @@ const meetingKey = (day: string, m: MeetingItem) => `${day}|${m.id}`
 const meetingXp = (log: MeetingLog) => Object.values(log).filter(x => x.status === 'done').length * XP_PER_MEETING
 
 /** Read the meeting log kept across sessions into the session's state. */
-async function loadCrewPick($: any) {
-  try {
-    const stored = await $.store.get(PICK_KEY)
-    if (typeof stored === 'number') await update($, crewPick, () => stored)
-  } catch {
-    // no store on this host: the latest crew mate shows
-  }
-}
-
-/** Show this level's crew mate big on the card; picking the one already shown goes back to the latest. */
-async function pickCrew($: any, level: number) {
-  const next = await update($, crewPick, cur => (cur === level ? null : level))
-  try {
-    await $.store.set(PICK_KEY, next)
-  } catch {
-    // kept for this session only
-  }
-}
-
 async function loadMeetingLog($: any) {
   try {
     const stored = (await $.store.get(LOG_KEY)) as MeetingLog | undefined
@@ -421,12 +403,11 @@ function gameOf(snap: Snapshot | null, log: MeetingLog = {}) {
   const level = levelOf(xp)
   const floor = xpForLevel(level)
   const ceil = xpForLevel(level + 1)
-  const title = clawdFor(level).name
   const doneToday = closed.filter(t => t.doneDate === today()).length + meetingsDone.filter(x => x.day === dayIn()).length
   const streak = streakFrom(new Set([...closed.map(t => t.doneDate), ...meetingsDone.map(x => x.day)].filter(Boolean)))
   const openBy = (k: TodoKind) => open.filter(t => t.kind === k).length
   const started = open.filter(t => t.isStarted).length
-  return { xp, todoXp, meetXp, level, floor, ceil, title, open, closed, skipped, doneToday, streak, openBy, started }
+  return { xp, todoXp, meetXp, level, floor, ceil, open, closed, skipped, doneToday, streak, openBy, started }
 }
 
 // ---------- text fallback ----------
@@ -445,7 +426,7 @@ function textReport(snap: Snapshot, log: MeetingLog): string {
   if (snap.error) return `To-do: ${snap.error}`
   const g = gameOf(snap, log)
   const lines: string[] = []
-  lines.push(`TO-DO · Lv ${g.level} ${g.title} · ${g.xp} XP · 🔥 ${g.streak}-day streak · ${g.doneToday} done today · Clawd: ${clawdFor(g.level).name}`)
+  lines.push(`TO-DO · Lv ${g.level} · ${g.xp} XP · 🔥 ${g.streak}-day streak · ${g.doneToday} done today`)
   lines.push('')
   if (g.open.length === 0) lines.push('☐ nothing pending')
   g.open.forEach(t => lines.push(`${t.isStarted ? '◐' : '☐'} [${KIND[t.kind].label}]${t.isStarted ? ' IN PROGRESS' : ''} ${t.text}${t.context ? ` (${t.context})` : ''}\n   ${t.url}`))
@@ -476,22 +457,37 @@ const esc = (s: string) =>
 const svgRoot = (h: number, body: string) =>
   `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${W} ${h}" width="100%" preserveAspectRatio="xMidYMid meet">${body}</svg>`
 
-/** The level card: level, XP, streak and today, the crew mate on deck animated beside it. The crew grid sits below it. */
-function heroSvg(g: ReturnType<typeof gameOf>, meetingsLeft: number, current: Clawd) {
+/** The level card, kept short: level, XP, streak and today, the latest crew mate animated, and the current group of ten crew mates. */
+function heroSvg(g: ReturnType<typeof gameOf>, meetingsLeft: number) {
   const xpIn = g.xp - g.floor
   const xpSpan = g.ceil - g.floor
   const pct = Math.max(0, Math.min(1, xpSpan > 0 ? xpIn / xpSpan : 0))
-  const H = 200
-  const barW = W - 40
-  // where the XP came from: to-dos and meetings
-  const counts = [
-    `<tspan fill="${C.coral}">TO-DOS</tspan> <tspan fill="${C.ink}" font-weight="700">${g.todoXp} XP</tspan>`,
-    `<tspan fill="${ROLE['one-on-one'].color}">MEETINGS</tspan> <tspan fill="${C.ink}" font-weight="700">${g.meetXp} XP</tspan>`,
-  ].join('   ')
-  const big = 1.3
-  const bigX = W - 20 - 14 * P * big
+  const H = 140
+  const big = 1
+  const bigX = W - 18 - 14 * P * big
+  const barW = bigX - 34
   const unlocked = Math.min(g.level, CLAWDS.length)
-  const next = CLAWDS[g.level]
+  const current = clawdFor(g.level)
+  // where the XP came from: to-dos and meetings, then the streak
+  const counts = [
+    `<tspan fill="${C.coral}">TO-DOS</tspan> <tspan fill="${C.ink}" font-weight="700">${g.todoXp}</tspan>`,
+    `<tspan fill="${ROLE['one-on-one'].color}">MEETINGS</tspan> <tspan fill="${C.ink}" font-weight="700">${g.meetXp}</tspan>`,
+    `<tspan fill="${g.streak > 0 ? C.gold : C.muted}">🔥 ${g.streak}</tspan>`,
+  ].join('  ')
+  // the group of ten the latest crew mate belongs to: unlocked ones in colour, the rest as outlines
+  const group = Math.floor((unlocked - 1) / 10) * 10
+  const cell = (W - 36) / 10
+  const mini = 0.38
+  const strip = CLAWDS.slice(group, group + 10)
+    .map((c, i) => {
+      const lv = group + i + 1
+      const cx = 18 + cell * i + cell / 2
+      const x = cx - (14 * P * mini) / 2
+      const art = lv <= unlocked ? miniArt(c) : clawdShape(C.tileLine, { eyes: '' })
+      const mark = lv === unlocked ? `<rect x="${(cx - 6).toFixed(1)}" y="${H - 9}" width="12" height="2" rx="1" fill="${C.coral}"/>` : ''
+      return `<g transform="translate(${x.toFixed(1)} 114) scale(${mini})" opacity="${lv <= unlocked ? 1 : 0.6}">${art}</g>${mark}`
+    })
+    .join('')
   return svgRoot(
     H,
     `<defs>
@@ -500,20 +496,15 @@ function heroSvg(g: ReturnType<typeof gameOf>, meetingsLeft: number, current: Cl
   </defs>
   <rect x="0.5" y="0.5" width="${W - 1}" height="${H - 1}" rx="14" fill="${C.tile}" stroke="${C.tileLine}"/>
   <rect x="0.5" y="0.5" width="${W - 1}" height="${H - 1}" rx="14" fill="url(#glow)"/>
-  <text x="20" y="30" font-family="${MONO}" font-size="10" letter-spacing="2" fill="${C.coral}">◆ ${g.open.length} TO-DO · ${meetingsLeft} MEETINGS · ${g.doneToday} DONE TODAY</text>
-  <text x="20" y="66" font-family="${SANS}" font-size="28" font-weight="700" fill="${C.ink}">Level ${g.level}</text>
-  <text x="20" y="96" font-family="${SANS}" font-size="24" font-weight="700" fill="${C.coral}">${esc(g.title)}.</text>
-  <g transform="translate(${bigX.toFixed(1)} 58) scale(${big})"><g>${current.motion}${clawdArt(current)}</g></g>
-  <text x="${(bigX + 7 * P * big).toFixed(1)}" y="112" text-anchor="middle" font-family="${MONO}" font-size="8" letter-spacing="1" fill="${C.muted}">${current.name === g.title ? '' : esc(current.name.toUpperCase())}</text>
-  <text x="20" y="122" font-family="${MONO}" font-size="9" letter-spacing="1">${counts}</text>
-  <rect x="20" y="134" width="${barW}" height="7" rx="3.5" fill="${C.tileLine}"/>
-  <rect x="20" y="134" width="${Math.max(7, barW * pct).toFixed(1)}" height="7" rx="3.5" fill="url(#bar)"/>
-  <text x="20" y="162" font-family="${MONO}" font-size="10" fill="${C.muted}"><tspan fill="${C.ink}" font-weight="700">${g.xp}</tspan> XP · ${xpSpan - xpIn} to Lv ${g.level + 1}</text>
-  <text x="${W - 20}" y="162" text-anchor="end" font-family="${MONO}" font-size="10" fill="${g.streak > 0 ? C.gold : C.muted}">🔥 ${g.streak}-DAY STREAK</text>
-  <line x1="20" x2="${W - 20}" y1="176" y2="176" stroke="${C.tileLine}"/>
-  <text x="20" y="190" font-family="${MONO}" font-size="8.5" letter-spacing="1" fill="${C.muted}">CREW <tspan fill="${C.ink}" font-weight="700">${unlocked} OF ${CLAWDS.length}</tspan></text>
-  <text x="${W - 20}" y="190" text-anchor="end" font-family="${MONO}" font-size="8.5" letter-spacing="1" fill="${C.coral}">${next ? `NEXT: ${esc(next.name.toUpperCase())} AT LV ${g.level + 1}` : 'ALL UNLOCKED'}</text>
-`,
+  <text x="18" y="22" font-family="${MONO}" font-size="9" letter-spacing="1.5" fill="${C.coral}">◆ ${g.open.length} TO-DO · ${meetingsLeft} MEETINGS · ${g.doneToday} DONE TODAY</text>
+  <text x="18" y="52" font-family="${SANS}" font-size="26" font-weight="700" fill="${C.ink}">Level ${g.level}</text>
+  <g transform="translate(${bigX.toFixed(1)} 40) scale(${big})"><g>${current.motion}${clawdArt(current)}</g></g>
+  <text x="18" y="70" font-family="${MONO}" font-size="8.5" letter-spacing="1">${counts}</text>
+  <rect x="18" y="78" width="${barW}" height="6" rx="3" fill="${C.tileLine}"/>
+  <rect x="18" y="78" width="${Math.max(6, barW * pct).toFixed(1)}" height="6" rx="3" fill="url(#bar)"/>
+  <text x="18" y="98" font-family="${MONO}" font-size="9" fill="${C.muted}"><tspan fill="${C.ink}" font-weight="700">${g.xp}</tspan> XP · ${xpSpan - xpIn} to Lv ${g.level + 1}</text>
+  <text x="${W - 18}" y="98" text-anchor="end" font-family="${MONO}" font-size="8.5" letter-spacing="1" fill="${C.muted}">CREW <tspan fill="${C.ink}" font-weight="700">${unlocked}/${CLAWDS.length}</tspan></text>
+  ${strip}`,
   )
 }
 
@@ -923,14 +914,6 @@ function miniArt(c: Clawd): string {
   return c.ghost ? `<g opacity="0.72">${art}</g>` : art
 }
 
-/** A locked crew mate: a plain outline with a question mark. */
-const lockedArt = (line: string, ink: string) =>
-  `${clawdShape(line, { eyes: '' })}<text x="${7 * P}" y="${4.6 * P}" text-anchor="middle" font-family="${MONO}" font-size="${3.4 * P}" font-weight="700" fill="${ink}">?</text>`
-
-/** One crew mate on its own, framed for a small cell in the crew grid. */
-const crewSvg = (body: string) =>
-  `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${-4 * P} ${-7 * P} ${22 * P} ${16 * P}" width="100%" preserveAspectRatio="xMidYMid meet">${body}</svg>`
-
 const clawdFor = (level: number) => CLAWDS[Math.min(level, CLAWDS.length) - 1] ?? CLAWDS[0]!
 
 // ---------- drawing ----------
@@ -951,82 +934,25 @@ function SectionToggle(E: any, key: string, label: string, right: string, isOpen
 }
 
 /** The game card: level, XP, streak and Clawds, fed by to-dos and meetings alike. Sits above both lists. */
-function drawGame(E: any, g: ReturnType<typeof gameOf>, meetingsLeft: number, pick: number | null, $: any) {
-  const { Box, Text, Progress, Button } = E
-  const unlocked = Math.min(g.level, CLAWDS.length)
-  const shownLevel = pick !== null && pick >= 1 && pick <= unlocked ? pick : unlocked
-  const shown = CLAWDS[shownLevel - 1]!
+function drawGame(E: any, g: ReturnType<typeof gameOf>, meetingsLeft: number) {
+  const { Box, Text, Progress } = E
   const Svg = E.Svg
-  const total = g.doneToday + g.open.length + meetingsLeft
-  return (
-    <Box flexDirection="column" gap={1}>
-      {Svg ? (
-        <Svg
-          source={heroSvg(g, meetingsLeft, shown)}
-          alt={`Level ${g.level} ${g.title}, ${g.xp} XP (${g.todoXp} from to-dos, ${g.meetXp} from meetings), ${g.open.length} to-dos open, ${meetingsLeft} meetings left, ${g.doneToday} done today, ${g.streak}-day streak. On deck: ${shown.name}. Crew: ${unlocked} of ${CLAWDS.length} unlocked.`}
-        />
-      ) : (
-        <Box flexDirection="column" borderStyle="round" borderColor={C.coral} paddingX={1}>
-          <Text bold>
-            Level {g.level} <Text color={C.coral}>{g.title}.</Text> <Text color={C.gold}>🔥 {g.streak}</Text>
-          </Text>
-          <Text dimColor>
-            ⚓ {shown.name} · crew {unlocked} of {CLAWDS.length} · to-dos {g.todoXp} XP · meetings {g.meetXp} XP
-          </Text>
-          <Progress label={`XP to level ${g.level + 1}`} value={g.xp - g.floor} max={g.ceil - g.floor} valueText={`${g.xp} XP`} color={C.coral} />
-        </Box>
-      )}
-      {Svg && drawCrew(E, g.level, shownLevel, $)}
-      {total > 0 && (
-        <Progress label="Today" value={g.doneToday} max={total} valueText={`${g.doneToday} of ${total} done today`} color={C.green} />
-      )}
-    </Box>
-  )
-}
-
-/** How many locked crew mates the grid previews after the unlocked ones. */
-const CREW_PREVIEW = 3
-
-/** The crew grid: every unlocked crew mate as its own small drawing, its level number under it puts it on deck. */
-function drawCrew(E: any, level: number, shownLevel: number, $: any) {
-  const { Box, Button, Svg, Text } = E
-  const unlocked = Math.min(level, CLAWDS.length)
-  const shownCount = Math.min(CLAWDS.length, unlocked + CREW_PREVIEW)
-  const hidden = CLAWDS.length - shownCount
-  return (
-    <Box flexDirection="column">
-      <Box flexDirection="row" flexWrap="wrap" columnGap={1}>
-        {CLAWDS.slice(0, shownCount).map((c, i) => {
-          const lv = i + 1
-          const isOn = lv <= unlocked
-          return (
-            <Box key={`cell-${lv}`} flexDirection="column" alignItems="center">
-              <Svg
-                source={crewSvg(isOn ? miniArt(c) : lockedArt(C.tileLine, C.muted))}
-                alt={isOn ? `${c.name}, level ${lv}` : `Locked until level ${lv}`}
-                width={44}
-                height={32}
-              />
-              {isOn ? (
-                <Button key={`crew-${lv}`} label={`Show ${c.name}`} plain onPress={() => void pickCrew($, lv)}>
-                  <Text mono size="caption" dimColor={lv !== shownLevel}>
-                    {lv === shownLevel ? `●${lv}` : String(lv)}
-                  </Text>
-                </Button>
-              ) : (
-                <Text mono size="caption" dimColor>
-                  {String(lv)}
-                </Text>
-              )}
-            </Box>
-          )
-        })}
-      </Box>
-      {hidden > 0 && (
-        <Text mono size="caption" dimColor>
-          {`${hidden} MORE CREW MATES TO FIND`}
+  const unlocked = Math.min(g.level, CLAWDS.length)
+  return Svg ? (
+    <Svg
+      source={heroSvg(g, meetingsLeft)}
+      alt={`Level ${g.level}, ${g.xp} XP (${g.todoXp} from to-dos, ${g.meetXp} from meetings), ${g.open.length} to-dos open, ${meetingsLeft} meetings left, ${g.doneToday} done today, ${g.streak}-day streak. Crew: ${unlocked} of ${CLAWDS.length} unlocked.`}
+    />
+  ) : (
+    <Box flexDirection="column" borderStyle="round" borderColor={C.coral} paddingX={1}>
+      <Text bold>
+        Level {g.level} <Text color={C.gold}>🔥 {g.streak}</Text>
+        <Text dimColor>
+          {' '}
+          · crew {unlocked}/{CLAWDS.length} · {g.doneToday} done today
         </Text>
-      )}
+      </Text>
+      <Progress label={`XP to level ${g.level + 1}`} value={g.xp - g.floor} max={g.ceil - g.floor} valueText={`${g.xp} XP`} color={C.coral} />
     </Box>
   )
 }
@@ -1080,7 +1006,7 @@ function TodoCard($: any, E: any, t: TodoItem, textLen: number) {
   )
 }
 
-function drawTodos($: any, E: any, snap: Snapshot | null, g: ReturnType<typeof gameOf>, isShowingDone: boolean, textLen: number) {
+function drawTodos($: any, E: any, snap: Snapshot | null, g: ReturnType<typeof gameOf>, isShowingDone: boolean, isShowingAll: boolean, textLen: number) {
   const { Box, Text, Button } = E
   if (!snap) return <Text dimColor>Loading your to-dos…</Text>
   if (snap.error) {
@@ -1097,7 +1023,12 @@ function drawTodos($: any, E: any, snap: Snapshot | null, g: ReturnType<typeof g
   return (
     <Box flexDirection="column" gap={1}>
       {g.open.length === 0 && <Text color={C.green}>Nothing pending. 🏆</Text>}
-      {g.open.map(t => TodoCard($, E, t, textLen))}
+      {(isShowingAll ? g.open : g.open.slice(0, LIST_PEEK)).map(t => TodoCard($, E, t, textLen))}
+      {g.open.length > LIST_PEEK && (
+        <Button key="toggle-all-todos" plain dimColor onPress={() => void update($, showAllTodos, v => !v)}>
+          {isShowingAll ? '▴ show fewer' : `▸ ${g.open.length - LIST_PEEK} more to do`}
+        </Button>
+      )}
       {handled > 0 && (
         <Button key="toggle-done" plain dimColor onPress={() => void update($, showDone, v => !v)}>
           {isShowingDone ? '▾' : '▸'} {g.closed.length} done{g.skipped.length ? ` · ${g.skipped.length} skipped` : ''}
@@ -1221,6 +1152,7 @@ function drawMeetings(
   log: MeetingLog,
   isShowingPast: boolean,
   isShowingHandled: boolean,
+  isShowingAll: boolean,
   isBusy: boolean,
   textLen: number,
 ) {
@@ -1245,7 +1177,12 @@ function drawMeetings(
         </Box>
       ) : null}
       {!ms.error && upcoming.length === 0 ? <Text color={C.green}>No more meetings today.</Text> : null}
-      {upcoming.map(m => MeetingCard($, E, m, ms.day, textLen, now))}
+      {(isShowingAll ? upcoming : upcoming.slice(0, LIST_PEEK)).map(m => MeetingCard($, E, m, ms.day, textLen, now))}
+      {upcoming.length > LIST_PEEK && (
+        <Button key="toggle-all-meetings" plain dimColor onPress={() => void update($, showAllMeetings, v => !v)}>
+          {isShowingAll ? '▴ show fewer' : `▸ ${upcoming.length - LIST_PEEK} more later today`}
+        </Button>
+      )}
       {past.length > 0 && (
         <Button key="toggle-past-meetings" plain dimColor onPress={() => void update($, showPastMeetings, v => !v)}>
           {isShowingPast ? '▾' : '▸'} {past.length} earlier today, not marked
@@ -1258,16 +1195,13 @@ function drawMeetings(
         </Button>
       )}
       {isShowingHandled && handled.map(m => MeetingCard($, E, m, ms.day, textLen, now, markOf(m)))}
-      <Box flexDirection="row" gap={1} flexWrap="wrap">
-        {unprepared.length > 1 ? (
+      {unprepared.length > 1 ? (
+        <Box flexDirection="row">
           <Button key="prep-day" variant="primary" onPress={() => askClaude($, prepDayPrompt(unprepared, ms.day))}>
             ▶ Prep my day ({unprepared.length})
           </Button>
-        ) : null}
-        <Button key="meetings-refresh" variant="secondary" onPress={() => void refreshMeetings($)}>
-          {isBusy ? 'Reading calendar…' : 'Refresh calendar'}
-        </Button>
-      </Box>
+        </Box>
+      ) : null}
     </Box>
   )
 }
@@ -1285,7 +1219,8 @@ async function drawPanel($: any, e: any) {
   const isShowingPast = await read($, showPastMeetings)
   const isShowingHandled = await read($, showMeetingsHandled)
   const log = await read($, meetingLog)
-  const pick = await read($, crewPick)
+  const isShowingAllTodos = await read($, showAllTodos)
+  const isShowingAllMeetings = await read($, showAllMeetings)
   const cols = Math.max(24, (e.props as any)?.bodyColumns ?? e.viewport?.columns ?? 60)
   const isWidget = (e.props as any)?.placement === 'widget'
   const textLen = Math.max(40, cols * 2 - 12)
@@ -1299,7 +1234,7 @@ async function drawPanel($: any, e: any) {
     return (
       <Box flexDirection="column">
         <Text bold>
-          Lv {g.level} <Text color={C.coral}>{g.title}</Text> · 🔥 {g.streak}
+          Lv {g.level} · 🔥 {g.streak}
         </Text>
         <Text dimColor>
           {snap && !snap.error ? `${g.open.length} to do · ${meetingsLeft} meetings · ${g.doneToday} done today` : 'To-dos loading'}
@@ -1322,13 +1257,13 @@ async function drawPanel($: any, e: any) {
   return (
     <Box flexDirection="column" gap={1}>
       {/* The game: fed by both lists below */}
-      {drawGame(E, g, meetingsLeft, pick, $)}
+      {drawGame(E, g, meetingsLeft)}
 
       {/* To do: open by default */}
       {SectionToggle(E, 'toggle-todos', `TO DO · ${hasTodos ? g.open.length : '…'}`, todoRight, isTodosOpen, () => void update($, todosOpen, v => !v))}
-      {isTodosOpen && drawTodos($, E, snap, g, isShowingDone, textLen)}
+      {isTodosOpen && drawTodos($, E, snap, g, isShowingDone, isShowingAllTodos, textLen)}
 
-      {/* Today's meetings: folded by default */}
+      {/* Today's meetings: open by default */}
       {SectionToggle(
         E,
         'toggle-meetings',
@@ -1337,7 +1272,7 @@ async function drawPanel($: any, e: any) {
         isMeetingsOpen,
         () => void update($, meetingsOpen, v => !v),
       )}
-      {isMeetingsOpen && drawMeetings($, E, ms, log, isShowingPast, isShowingHandled, isMeetingsBusy, textLen)}
+      {isMeetingsOpen && drawMeetings($, E, ms, log, isShowingPast, isShowingHandled, isShowingAllMeetings, isMeetingsBusy, textLen)}
 
       {/* Footer */}
       <Box flexDirection="row" gap={1} flexWrap="wrap" marginTop={1}>
@@ -1383,7 +1318,6 @@ export const register: Register = on => {
     void $.ui.open({ id: PANE, title: TITLE })
     // to-dos first (local file), then the calendar (a network call)
     void loadMeetingLog($)
-    void loadCrewPick($)
     void refresh($).then(() => refreshMeetings($))
     return next(e)
   })

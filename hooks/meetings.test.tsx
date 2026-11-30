@@ -104,7 +104,7 @@ function engine(on: any, files: Record<string, string>, prompts: any[], calls: a
 }
 
 for (const surface of ['terminal', 'desktop'] as const) {
-  test(`to-dos open and meetings folded by default; both sections toggle (${surface})`, async ($, on) => {
+  test(`to-dos and meetings both open by default; both sections toggle (${surface})`, async ($, on) => {
     const files: Record<string, string> = { [TODO]: SEED }
     const prompts: any[] = []
     const calls: any[] = []
@@ -112,15 +112,9 @@ for (const surface of ['terminal', 'desktop'] as const) {
     await $.session.start({ cwd: '/', surface, isInteractive: true })
 
     const ui = await $.ui.mount({ ...PANE, surface })
+    // both lists show at once: to-dos and today's meetings
     expect((await ui.find({ type: 'Text', text: /Send David/ }))?.text).toContain('Send David')
-    expect(await ui.find({ type: 'Text', text: /1:1 Andrea/ })).toBeUndefined()
-    // the folded header still counts what is left today: the 1:1 and the training
-    expect((await ui.find({ type: 'Button', text: /MEETINGS TODAY · 2/ }))?.text).toContain('▸')
-
-    await ui.press({ key: 'toggle-todos' })
-    expect(await ui.find({ type: 'Text', text: /Send David/ })).toBeUndefined()
-
-    await ui.press({ key: 'toggle-meetings' })
+    expect((await ui.find({ type: 'Button', text: /MEETINGS TODAY · 2/ }))?.text).toContain('▾')
     expect((await ui.find({ type: 'Text', text: /1:1 Andrea/ }))?.text).toContain('Ale')
     expect((await ui.find({ type: 'Text', text: /Tags back office training/ }))?.text).toContain('training')
     expect(await ui.find({ type: 'Text', text: /JE Daily/ })).toBeUndefined() // declined
@@ -133,6 +127,13 @@ for (const surface of ['terminal', 'desktop'] as const) {
 
     await ui.press({ key: 'toggle-past-meetings' })
     expect((await ui.find({ type: 'Text', text: /Earlier sync/ }))?.text).toContain('Earlier')
+
+    // each section still folds from its header
+    await ui.press({ key: 'toggle-todos' })
+    expect(await ui.find({ type: 'Text', text: /Send David/ })).toBeUndefined()
+    await ui.press({ key: 'toggle-meetings' })
+    expect(await ui.find({ type: 'Text', text: /1:1 Andrea/ })).toBeUndefined()
+    expect((await ui.find({ type: 'Button', text: /MEETINGS TODAY · 2/ }))?.text).toContain('▸')
     await ui.unmount()
   })
 
@@ -145,7 +146,6 @@ for (const surface of ['terminal', 'desktop'] as const) {
     await $.session.start({ cwd: '/', surface, isInteractive: true })
 
     const ui = await $.ui.mount({ ...PANE, surface })
-    await ui.press({ key: 'toggle-meetings' })
     await ui.press({ key: 'mnext-training' })
     expect(prompts.length).toBe(1)
     const text: string = prompts[0].text

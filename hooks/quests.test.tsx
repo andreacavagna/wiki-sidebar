@@ -57,6 +57,9 @@ for (const surface of ['terminal', 'desktop'] as const) {
     await $.session.start({ cwd: '/', surface, isInteractive: true })
 
     const ui = await $.ui.mount({ ...PANE, surface })
+    // the first three show; the rest unfold so the meetings stay in view
+    expect((await ui.find({ type: 'Button', key: 'toggle-all-todos' }))?.text).toMatch(/more to do/)
+    await ui.press({ key: 'toggle-all-todos' })
     expect((await ui.find({ type: 'Text', text: /Send David/ }))?.text).toContain('Send David')
     expect((await ui.find({ type: 'Text', text: /ranked publication PRD/ }))?.text).toContain('PRD')
     expect((await ui.find({ type: 'Text', text: /publication gate/ }))?.text).toContain('gate')
