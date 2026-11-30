@@ -87,6 +87,8 @@ const KIND: Record<TodoKind, { label: string; open: string; color: string }> = {
   notion: { label: 'NOTION', open: 'Open in Notion', color: '#9DB4D8' },
   artifact: { label: 'ARTIFACT', open: 'Open artifact', color: '#D97757' },
   workday: { label: 'WORKDAY', open: 'Open in Workday', color: '#E8B04B' },
+  jira: { label: 'JIRA', open: 'Open in Jira', color: '#6FA8F5' },
+  meeting: { label: 'MEETING', open: 'Open meeting notes', color: '#7CC4A0' },
 }
 
 // ---------- helpers ----------
@@ -109,6 +111,9 @@ function kindOf(url: string): TodoKind | null {
   if (/^https:\/\/([^/]*\.)?notion\.(so|com)\//.test(url) || url.startsWith('notion://')) return 'notion'
   if (/^https:\/\/claude\.ai\/(code\/)?artifact\//.test(url)) return 'artifact'
   if (/^https:\/\/([^/]*\.)?myworkday\.com\//.test(url)) return 'workday'
+  if (/^https:\/\/[^/]*\.atlassian\.net\//.test(url)) return 'jira'
+  // Meeting output: the Gemini notes email (or the Meet link) of the meeting where the action was agreed
+  if (/^https:\/\/(mail|meet)\.google\.com\//.test(url)) return 'meeting'
   return null
 }
 

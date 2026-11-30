@@ -1,4 +1,4 @@
-export type TodoKind = 'slack' | 'notion' | 'artifact' | 'workday'
+export type TodoKind = 'slack' | 'notion' | 'artifact' | 'workday' | 'jira' | 'meeting'
 
 export type TodoItem = {
   id: string

@@ -1,6 +1,6 @@
 # wiki-sidebar
 
-A Claude Code mod for the LLM Wiki Obsidian vault. It opens a "To-do quests" pane beside the chat that reads `todo.md` from the vault and shows the open to-dos that link to Slack, Notion or a Claude artifact, with level, streak and badges. Each to-do opens its link, and ticking one rewrites `todo.md`.
+A Claude Code mod for the LLM Wiki Obsidian vault. It opens a "To-do quests" pane beside the chat that reads `todo.md` from the vault and shows the open to-dos that link to Slack, Notion, a Claude artifact, Workday, Jira or the notes of the meeting where the action was agreed (Gmail / Meet link), with level, streak and badges. Each to-do opens its link, and ticking one rewrites `todo.md`.
 
 ## Use
 - Two sections, each folds from its header: **To do** (open by default) and **Meetings today** (folded; the header still shows how many are left and the next one).

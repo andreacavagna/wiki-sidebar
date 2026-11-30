@@ -9,6 +9,8 @@ const SEED = [
   '- [ ] [Finish the ranked publication PRD](https://app.notion.com/p/41a1237c10bf815bb20fcaab8f7457be) · 16 Nov',
   '- [ ] [Complete the publication gate](https://claude.ai/artifact/SoUyU5K75pAPVrU12sFLAF)',
   '- [ ] [Performance review: give feedback for a teammate](https://www.myworkday.com/tripadvisor/email-universal/inst/779$1/rel-task/2997$4086.htmld) · Workday',
+  '- [ ] [Write the in-progress lock caption](https://thefork.atlassian.net/browse/CM-1234) · refinement, 13 Nov',
+  '- [ ] [Get stakeholder approval for lift-and-shift](https://mail.google.com/mail/?authuser=a#all/thread-f:1|msg-f:1) · meeting, 21 Oct',
   '- [ ] [Test the Streamlit page](https://example.com/streamlit) · not a Slack, Notion or artifact link',
   '- [ ] Plain line with no link',
 ].join('\n')
@@ -48,7 +50,7 @@ function engine(on: any, files: Record<string, string>, opened: string[]) {
 }
 
 for (const surface of ['terminal', 'desktop'] as const) {
-  test(`only Slack, Notion, artifact and Workday to-dos show, open their link and tick in todo.md (${surface})`, async ($, on) => {
+  test(`only Slack, Notion, artifact, Workday, Jira and meeting to-dos show, open their link and tick in todo.md (${surface})`, async ($, on) => {
     const files: Record<string, string> = { [TODO]: SEED }
     const opened: string[] = []
     engine(on, files, opened)
@@ -59,6 +61,10 @@ for (const surface of ['terminal', 'desktop'] as const) {
     expect((await ui.find({ type: 'Text', text: /ranked publication PRD/ }))?.text).toContain('PRD')
     expect((await ui.find({ type: 'Text', text: /publication gate/ }))?.text).toContain('gate')
     expect((await ui.find({ type: 'Text', text: /Performance review/ }))?.text).toContain('teammate')
+    expect((await ui.find({ type: 'Text', text: /lock caption/ }))?.text).toContain('caption')
+    expect((await ui.find({ type: 'Text', text: /^JIRA$/ }))?.text).toBe('JIRA')
+    expect((await ui.find({ type: 'Text', text: /stakeholder approval/ }))?.text).toContain('lift-and-shift')
+    expect((await ui.find({ type: 'Text', text: /^MEETING$/ }))?.text).toBe('MEETING')
     expect(await ui.find({ type: 'Text', text: /Streamlit/ })).toBeUndefined()
     expect(await ui.find({ type: 'Text', text: /Plain line/ })).toBeUndefined()
 
