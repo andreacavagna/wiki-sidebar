@@ -471,12 +471,12 @@ const esc = (s: string) =>
 const svgRoot = (h: number, body: string) =>
   `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${W} ${h}" width="100%" preserveAspectRatio="xMidYMid meet">${body}</svg>`
 
-/** The level card: level, XP, streak and today, the current Clawd animated beside it, and the Clawd ladder along the bottom. */
+/** The level card: level, XP, streak and today, the crew mate on deck animated beside it. The crew grid sits below it. */
 function heroSvg(g: ReturnType<typeof gameOf>, meetingsLeft: number, current: Clawd) {
   const xpIn = g.xp - g.floor
   const xpSpan = g.ceil - g.floor
   const pct = Math.max(0, Math.min(1, xpSpan > 0 ? xpIn / xpSpan : 0))
-  const H = 250
+  const H = 200
   const barW = W - 40
   // where the XP came from: to-dos and meetings
   const counts = [
@@ -487,21 +487,6 @@ function heroSvg(g: ReturnType<typeof gameOf>, meetingsLeft: number, current: Cl
   const bigX = W - 20 - 14 * P * big
   const unlocked = Math.min(g.level, CLAWDS.length)
   const next = CLAWDS[g.level]
-  // the ladder: one small Clawd per level along the bottom
-  const cell = barW / CLAWDS.length
-  const mini = 0.42
-  const ladder = CLAWDS.map((c, i) => {
-    const lv = i + 1
-    const on = g.level >= lv
-    const isCurrent = c === current
-    const cx = 20 + cell * i + cell / 2
-    const x = cx - (14 * P * mini) / 2
-    const art = on ? miniArt(c) : clawdShape(C.tileLine, { eyes: '' })
-    return `<g><title>${esc(on ? `${c.name}, level ${lv}` : `Unlocks at level ${lv}`)}</title>
-    ${isCurrent ? `<rect x="${(cx - cell / 2 + 2).toFixed(1)}" y="196" width="${(cell - 4).toFixed(1)}" height="46" rx="8" fill="${C.coralSoft}" stroke="${C.coral}"/>` : ''}
-    <g transform="translate(${x.toFixed(1)} 210) scale(${mini})" opacity="${on ? 1 : 0.6}">${art}</g>
-    <text x="${cx.toFixed(1)}" y="236" text-anchor="middle" font-family="${MONO}" font-size="7.5" fill="${isCurrent ? C.coral : C.muted}">${on ? `LV ${lv}` : '?'}</text></g>`
-  }).join('')
   return svgRoot(
     H,
     `<defs>
@@ -514,7 +499,7 @@ function heroSvg(g: ReturnType<typeof gameOf>, meetingsLeft: number, current: Cl
   <text x="20" y="66" font-family="${SANS}" font-size="28" font-weight="700" fill="${C.ink}">Level ${g.level}</text>
   <text x="20" y="96" font-family="${SANS}" font-size="24" font-weight="700" fill="${C.coral}">${esc(g.title)}.</text>
   <g transform="translate(${bigX.toFixed(1)} 58) scale(${big})"><g>${current.motion}${clawdArt(current)}</g></g>
-  <text x="${(bigX + 7 * P * big).toFixed(1)}" y="112" text-anchor="middle" font-family="${MONO}" font-size="8" letter-spacing="1" fill="${C.muted}">${current.name === g.title ? '' : `ON DECK: ${esc(current.name.toUpperCase())}`}</text>
+  <text x="${(bigX + 7 * P * big).toFixed(1)}" y="112" text-anchor="middle" font-family="${MONO}" font-size="8" letter-spacing="1" fill="${C.muted}">${current.name === g.title ? '' : esc(current.name.toUpperCase())}</text>
   <text x="20" y="122" font-family="${MONO}" font-size="9" letter-spacing="1">${counts}</text>
   <rect x="20" y="134" width="${barW}" height="7" rx="3.5" fill="${C.tileLine}"/>
   <rect x="20" y="134" width="${Math.max(7, barW * pct).toFixed(1)}" height="7" rx="3.5" fill="url(#bar)"/>
@@ -523,34 +508,53 @@ function heroSvg(g: ReturnType<typeof gameOf>, meetingsLeft: number, current: Cl
   <line x1="20" x2="${W - 20}" y1="176" y2="176" stroke="${C.tileLine}"/>
   <text x="20" y="190" font-family="${MONO}" font-size="8.5" letter-spacing="1" fill="${C.muted}">CREW <tspan fill="${C.ink}" font-weight="700">${unlocked} OF ${CLAWDS.length}</tspan></text>
   <text x="${W - 20}" y="190" text-anchor="end" font-family="${MONO}" font-size="8.5" letter-spacing="1" fill="${C.coral}">${next ? `NEXT: ${esc(next.name.toUpperCase())} AT LV ${g.level + 1}` : 'ALL UNLOCKED'}</text>
-  ${ladder}`,
+`,
   )
 }
 
-// ---------- Clawds: an original pirate crew, one crew mate unlocked per level ----------
+// ---------- Clawds: an original pirate crew of 40, one crew mate unlocked per level ----------
 
 /**
- * One crew mate. `extra` is the outfit drawn over the body; `rightArm` / `leftArm` ride with that arm;
- * `armMotion` animates the right arm, `walk` the legs, `motion` the whole Clawd (big card only).
+ * One crew mate. `back` is drawn behind the body, `extra` over it; `rightArm` / `leftArm` ride with that arm;
+ * `armMotion` / `leftMotion` animate the arms, `walk` the legs, `motion` the whole Clawd (big card only).
  */
 type Clawd = {
   name: string
   body: string
   extra: string
   motion: string
+  back?: string
   rightArm?: string
   leftArm?: string
   armMotion?: string
+  leftMotion?: string
   walk?: boolean
+  eyes?: string
+  ghost?: boolean
 }
 
 const P = 4 // one Clawd pixel in SVG units
 const px = (x: number, y: number, w: number, h: number, fill: string, more = '') =>
   `<rect x="${x * P}" y="${y * P}" width="${w * P}" height="${h * P}" fill="${fill}" ${more}/>`
+const dot = (cx: number, cy: number, r: number, fill: string, more = '') =>
+  `<circle cx="${cx * P}" cy="${cy * P}" r="${r * P}" fill="${fill}" ${more}/>`
+const ring = (cx: number, cy: number, r: number, stroke: string, w: number, more = '') =>
+  `<circle cx="${cx * P}" cy="${cy * P}" r="${r * P}" fill="none" stroke="${stroke}" stroke-width="${w * P}" ${more}/>`
 const loop = (attr: string, values: string, dur: string, extra = '') =>
   `<animate attributeName="${attr}" values="${values}" dur="${dur}" repeatCount="indefinite" ${extra}/>`
 const move = (values: string, dur: string, extra = '') =>
   `<animateTransform attributeName="transform" type="translate" values="${values}" dur="${dur}" repeatCount="indefinite" ${extra}/>`
+const spin = (cx: number, cy: number, dur: string) =>
+  `<animateTransform attributeName="transform" type="rotate" values="0 ${cx * P} ${cy * P};360 ${cx * P} ${cy * P}" dur="${dur}" repeatCount="indefinite"/>`
+/** Little things that blink in and out around a Clawd (sparkles, notes, stars, drops). */
+const twinkle = (spots: [number, number, string][], fill: string, w = 1, h = 1, dur = '1.4s') =>
+  spots.map(([x, y, d]) => `<rect x="${x * P}" y="${y * P}" width="${w * P}" height="${h * P}" fill="${fill}" opacity="0">${loop('opacity', '0;1;0', dur, `begin="${d}"`)}</rect>`).join('')
+/** Things that fall past a Clawd (rain, snow). */
+const falling = (xs: [number, string][], fill: string, w = 0.3, h = 1) =>
+  xs.map(([x, d]) => `<rect x="${x * P}" y="${-4 * P}" width="${w * P}" height="${h * P}" fill="${fill}" opacity="0.8">${loop('y', `${-4 * P};${8 * P}`, '1.1s', `begin="${d}"`)}</rect>`).join('')
+/** Things that rise from a Clawd (bubbles, steam). */
+const rising = (xs: [number, string][], fill: string) =>
+  xs.map(([x, d]) => `<rect x="${x * P}" y="0" width="${0.7 * P}" height="${0.7 * P}" fill="${fill}" opacity="0">${loop('y', `${2 * P};${-5 * P}`, '1.8s', `begin="${d}"`)}${loop('opacity', '0;0.9;0', '1.8s', `begin="${d}"`)}</rect>`).join('')
 
 const EYE = '#2b2420'
 const blinkEyes = (color = EYE) =>
@@ -582,62 +586,58 @@ const RED = '#c9483b'
 const INK = '#1d1b19'
 const STEEL = '#cfd8dc'
 const BRASS = '#c8a24a'
+const NAVY = '#2f3d63'
+const SEA = '#3d6e8f'
+const WHITE = '#ffffff'
+const PAPER = '#efe1b5'
 
 /** A three-cornered captain's hat with gold trim and an anchor badge (original design). */
 const tricorn = (feather = '') =>
   `${px(1, -1.2, 12, 1.2, INK)}${px(3, -3.2, 8, 2, INK)}${px(0.5, -2, 2, 1, INK)}${px(11.5, -2, 2, 1, INK)}${px(1, -0.5, 12, 0.4, GOLDC)}` +
-  `${px(6.6, -2.9, 0.8, 1.7, '#fff')}${px(6, -1.6, 2, 0.4, '#fff')}${feather}`
-
-const sparkles = [
-  [-2, -3, '0s'],
-  [15, 0, '0.6s'],
-  [-1.5, 6, '1.1s'],
-  [15.5, 6.5, '0.3s'],
-]
-  .map(([x, y, d]) => `<rect x="${Number(x) * P}" y="${Number(y) * P}" width="${P}" height="${P}" fill="#fff6d8" opacity="0">${loop('opacity', '0;1;0', '1.4s', `begin="${d}"`)}</rect>`)
-  .join('')
+  `${px(6.6, -2.9, 0.8, 1.7, WHITE)}${px(6, -1.6, 2, 0.4, WHITE)}${feather}`
+/** A wide two-cornered officer's hat, worn sideways. */
+const bicorne = (plume = '') => `${px(0, -1.4, 14, 1.4, INK)}${px(3.5, -2.8, 7, 1.6, INK)}${px(0, -0.3, 14, 0.3, GOLDC)}${px(6.4, -2.4, 1.2, 1.2, GOLDC)}${plume}`
+const epaulettes = `${px(-0.3, 1.5, 2.6, 0.8, GOLDC)}${px(11.7, 1.5, 2.6, 0.8, GOLDC)}${px(-0.3, 2.3, 0.4, 0.6, GOLDC)}${px(1, 2.3, 0.4, 0.6, GOLDC)}${px(12.6, 2.3, 0.4, 0.6, GOLDC)}${px(13.9, 2.3, 0.4, 0.6, GOLDC)}`
+const bandana = (color: string, dots = '') => `${px(2, 0, 10, 1.2, color)}${px(1, 0.4, 1.2, 0.8, color)}${px(0.4, 1, 0.8, 1, color)}${dots}`
+const notes = twinkle([[15, -2, '0s'], [16, 1, '0.5s'], [-2.5, -1, '0.9s']], INK, 0.8, 1.2, '1.6s')
+const sparkles = twinkle([[-2, -3, '0s'], [15, 0, '0.6s'], [-1.5, 6, '1.1s'], [15.5, 6.5, '0.3s']], '#fff6d8')
 
 const CLAWDS: Clawd[] = [
-  // Lv 1: peeks out of a barrel in the hold
+  // ---- the harbor (1-10) ----
   {
     name: 'Stowaway',
     body: CORAL,
     extra: `${px(1, 4, 12, 4, WOOD)}${px(1, 4.5, 12, 0.6, WOOD_DARK)}${px(1, 6.9, 12, 0.6, WOOD_DARK)}${px(4, 5.3, 0.4, 1.4, WOOD_DARK)}${px(9.6, 5.3, 0.4, 1.4, WOOD_DARK)}`,
     motion: move('0 2;0 -2;0 -2;0 2', '2.4s', 'keyTimes="0;0.3;0.7;1"'),
   },
-  // Lv 2: dotted bandana, waves from the deck
   {
     name: 'Deckhand',
     body: CORAL,
-    extra: `${px(2, 0, 10, 1.2, RED)}${px(3.5, 0.3, 0.5, 0.5, '#fff')}${px(6.5, 0.3, 0.5, 0.5, '#fff')}${px(9.5, 0.3, 0.5, 0.5, '#fff')}${px(1, 0.4, 1.2, 0.8, RED)}${px(0.4, 1, 0.8, 1, RED)}`,
+    extra: bandana(RED, `${px(3.5, 0.3, 0.5, 0.5, WHITE)}${px(6.5, 0.3, 0.5, 0.5, WHITE)}${px(9.5, 0.3, 0.5, 0.5, WHITE)}`),
     armMotion: '0 0;0 -8;0 -4;0 -8;0 0',
     motion: move('0 0;0 -1;0 0', '1.6s'),
   },
-  // Lv 3: spyglass to the eye, scanning the horizon
   {
     name: 'Lookout',
     body: CORAL,
-    extra: `${px(2, -0.6, 10, 0.8, '#3d6e8f')}${px(9, 2.2, 5, 1.4, BRASS)}${px(13.6, 1.9, 1.2, 2, '#8a6d2a')}${px(10.6, 2.2, 0.4, 1.4, '#8a6d2a')}`,
+    extra: `${px(2, -0.6, 10, 0.8, SEA)}${px(9, 2.2, 5, 1.4, BRASS)}${px(13.6, 1.9, 1.2, 2, '#8a6d2a')}${px(10.6, 2.2, 0.4, 1.4, '#8a6d2a')}`,
     motion: move('-3 0;3 0;-3 0', '3s'),
   },
-  // Lv 4: unrolled chart with the route marked, walks the deck
   {
     name: 'Navigator',
     body: CORAL,
-    extra: `${px(2.5, 3.6, 9, 3, '#efe1b5')}${px(2.3, 3.4, 0.6, 3.4, '#c9b27a')}${px(11.1, 3.4, 0.6, 3.4, '#c9b27a')}${px(3.6, 4.3, 3, 0.35, '#b08a4a')}${px(5.6, 5.3, 3, 0.35, '#b08a4a')}${px(9.2, 4.6, 0.8, 0.8, RED)}`,
+    extra: `${px(2.5, 3.6, 9, 3, PAPER)}${px(2.3, 3.4, 0.6, 3.4, '#c9b27a')}${px(11.1, 3.4, 0.6, 3.4, '#c9b27a')}${px(3.6, 4.3, 3, 0.35, '#b08a4a')}${px(5.6, 5.3, 3, 0.35, '#b08a4a')}${px(9.2, 4.6, 0.8, 0.8, RED)}`,
     walk: true,
     motion: move('-6 0;6 0;-6 0', '3s'),
   },
-  // Lv 5: chef's hat, stirring with a ladle
   {
     name: 'Cook',
     body: CORAL,
-    extra: `${px(3, -1.6, 8, 1.8, '#fff')}${px(2.5, -3.6, 3.4, 2.2, '#fff')}${px(5.3, -4.2, 3.4, 2.8, '#fff')}${px(8.1, -3.6, 3.4, 2.2, '#fff')}${px(3, -0.2, 8, 0.4, '#d9d4cc')}`,
+    extra: `${px(3, -1.6, 8, 1.8, WHITE)}${px(2.5, -3.6, 3.4, 2.2, WHITE)}${px(5.3, -4.2, 3.4, 2.8, WHITE)}${px(8.1, -3.6, 3.4, 2.2, WHITE)}${px(3, -0.2, 8, 0.4, '#d9d4cc')}`,
     rightArm: `${px(13, -1.5, 0.6, 4, '#8F8A82')}${px(12.4, -2.2, 1.8, 1, '#8F8A82')}`,
     armMotion: '0 0;2 1;0 2;-1 1;0 0',
     motion: move('0 0;0 -1;0 0', '1.2s'),
   },
-  // Lv 6: tool belt and a mallet that taps the planks
   {
     name: 'Shipwright',
     body: CORAL,
@@ -646,7 +646,6 @@ const CLAWDS: Clawd[] = [
     armMotion: '0 0;0 -3;0 0;0 0',
     motion: move('0 0;0 -1;0 0', '0.6s'),
   },
-  // Lv 7: headband and a raised cutlass, ready for a boarding
   {
     name: 'Swordsman',
     body: '#C96A4B',
@@ -654,7 +653,6 @@ const CLAWDS: Clawd[] = [
     rightArm: `${px(13.1, -2.6, 0.7, 4.6, STEEL)}${px(13.1, -3, 0.5, 0.6, STEEL)}${px(12.4, 1.8, 2.1, 0.5, BRASS)}`,
     motion: move('0 0;0 -5;0 0;0 0', '0.9s', 'keyTimes="0;0.25;0.5;1"'),
   },
-  // Lv 8: eyepatch, gold earring and a parrot on the shoulder
   {
     name: 'First Mate',
     body: CORAL,
@@ -662,14 +660,239 @@ const CLAWDS: Clawd[] = [
     leftArm: `${px(0, -1.6, 2.2, 2, '#5aa05a')}${px(-0.6, -1.1, 0.7, 0.6, GOLDC)}${px(0.4, -1.2, 0.4, 0.4, INK)}${px(1.6, 0.2, 0.8, 1.4, '#3f7f3f')}`,
     motion: move('0 0;0 -1;0 0', '1.4s'),
   },
-  // Lv 9: the captain's tricorn and a coat collar
   {
     name: 'Captain',
     body: CORAL,
-    extra: `${tricorn()}${px(2, 4.8, 10, 1.2, '#2f3d63')}${px(6.5, 4.8, 1, 1.2, GOLDC)}`,
+    extra: `${tricorn()}${px(2, 4.8, 10, 1.2, NAVY)}${px(6.5, 4.8, 1, 1.2, GOLDC)}`,
     motion: move('0 0;0 -2;0 0', '2s'),
   },
-  // Lv 10+: gold, plumed tricorn, sparkling
+  {
+    name: 'Quartermaster',
+    body: CORAL,
+    extra: `${px(2, 0, 10, 0.8, '#6b2e3a')}${px(3.2, 1.6, 2.6, 0.3, INK)}${px(8.2, 1.6, 2.6, 0.3, INK)}`,
+    leftArm: `${px(-1.6, 2.4, 2.8, 3.4, '#6b2e3a')}${px(-1.2, 2.8, 2, 2.6, PAPER)}${px(-1, 3.4, 1.6, 0.25, '#b08a4a')}${px(-1, 4.2, 1.6, 0.25, '#b08a4a')}`,
+    rightArm: `${ring(14, 4.4, 0.8, GOLDC, 0.3)}${px(14.4, 4.6, 0.4, 1.6, GOLDC)}${px(14.4, 5.8, 0.9, 0.4, GOLDC)}`,
+    armMotion: '0 0;0 -1;0 0',
+    motion: move('0 0;0 -1;0 0', '1.8s'),
+  },
+  // ---- the open sea (11-20) ----
+  {
+    name: "Ship's Doctor",
+    body: CORAL,
+    extra: `${px(2, 0.1, 10, 0.6, '#e8e8e8')}${dot(7, -0.4, 1, '#cfe3ea')}${ring(4.5, 3, 1.2, INK, 0.25)}${ring(9.5, 3, 1.2, INK, 0.25)}${px(5.7, 2.9, 2.6, 0.25, INK)}`,
+    leftArm: `${px(-1.4, 3.2, 3, 2.4, '#7a3b2e')}${px(-0.2, 3.5, 0.6, 1.8, WHITE)}${px(-0.8, 4.1, 1.8, 0.6, WHITE)}`,
+    walk: true,
+    motion: move('-4 0;4 0;-4 0', '2s'),
+  },
+  {
+    name: 'Musician',
+    body: CORAL,
+    extra: `${px(2, -0.6, 10, 0.8, '#3f7f5f')}${notes}`,
+    rightArm: `${px(11.2, 3.2, 2.8, 2.8, '#9a5226')}${px(11.8, 3.8, 1.6, 0.4, INK)}${px(12.3, 0.6, 0.6, 2.8, INK)}`,
+    leftArm: px(0, 3.6, 10, 0.35, '#d9c9a3'),
+    leftMotion: '0 0;5 0;0 0',
+    motion: move('0 0;0 -1;0 0', '0.8s'),
+  },
+  {
+    name: 'Helmsman',
+    body: CORAL,
+    extra: `${px(2, -0.8, 10, 1, SEA)}${px(6.4, -1.8, 1.2, 1.2, WHITE)}<g>${spin(7, 5.2, '3s')}${ring(7, 5.2, 2.3, WOOD, 0.6)}${px(6.7, 2.2, 0.6, 6, WOOD)}${px(4, 4.9, 6, 0.6, WOOD)}${dot(7, 5.2, 0.6, WOOD_DARK)}</g>`,
+    motion: move('0 0;0 -1;0 0', '1.5s'),
+  },
+  {
+    name: 'Gunner',
+    body: CORAL,
+    extra: `${bandana(INK)}${px(9.6, 4.2, 1.4, 0.6, '#5d5a55')}${px(3, 4.6, 1, 0.5, '#5d5a55')}`,
+    rightArm: `${dot(14, 1.8, 1.3, INK)}${px(14.2, -0.2, 0.3, 0.8, '#7d5528')}`,
+    armMotion: '0 0;0 -2;0 0',
+    motion: move('0 0;0 -1;0 0', '1s'),
+  },
+  {
+    name: 'Rigger',
+    body: CORAL,
+    extra: `${px(2, 4.2, 10, 0.5, WHITE)}${px(2, 5.2, 10, 0.5, WHITE)}${ring(1, 3, 1.4, '#c9a86a', 0.45)}${ring(1, 3, 0.8, '#c9a86a', 0.35)}${px(2, -0.2, 10, 0.7, RED)}`,
+    motion: move('0 2;0 -4;0 2', '1.6s'),
+  },
+  {
+    name: 'Fisher',
+    body: CORAL,
+    extra: `${px(2.5, -1.6, 9, 1.8, '#6b8f5a')}${px(1.5, -0.2, 11, 0.6, '#6b8f5a')}`,
+    rightArm: `${px(13, -4, 0.4, 6.2, '#7d5528')}${px(13, -4, 2.2, 0.3, '#7d5528')}${px(15, -4, 0.15, 6, '#e8e2d8')}<g>${move('0 0;0 1;0 0', '1.2s')}${px(14.2, 2, 1.8, 0.9, '#7fb3c8')}${px(13.8, 2.1, 0.5, 0.7, '#7fb3c8')}</g>`,
+    motion: move('0 0;0 -1;0 0', '2.2s'),
+  },
+  {
+    name: 'Cartographer',
+    body: CORAL,
+    extra: `${px(2.4, -1.2, 9, 1.4, '#6b2e3a')}${px(6.4, -1.9, 1.2, 0.8, '#6b2e3a')}`,
+    rightArm: `${px(13.2, -1.8, 0.5, 3.6, '#f4efe2')}${px(13.5, -2.4, 0.9, 1.4, '#f4efe2')}`,
+    leftArm: `${ring(0.6, 4.6, 1.2, BRASS, 0.35)}${px(0.4, 3.8, 0.4, 1.2, RED)}`,
+    armMotion: '0 0;1 1;0 0;1 1;0 0',
+    motion: move('0 0;0 -1;0 0', '1.8s'),
+  },
+  {
+    name: 'Diver',
+    body: CORAL,
+    extra: `${px(1.4, -1.2, 11.2, 6, BRASS)}${px(3.4, 0.8, 7.2, 3.6, '#9fd3e6')}${px(4.6, 1.8, 1, 1.8, EYE)}${px(8.4, 1.8, 1, 1.8, EYE)}${dot(2.2, -0.4, 0.4, '#8a6d2a')}${dot(11.8, -0.4, 0.4, '#8a6d2a')}${dot(2.2, 4, 0.4, '#8a6d2a')}${dot(11.8, 4, 0.4, '#8a6d2a')}${rising([[6, '0s'], [8, '0.7s'], [7, '1.2s']], '#bfe6f2')}`,
+    motion: move('0 -1;0 2;0 -1', '3s'),
+  },
+  {
+    name: 'Bosun',
+    body: CORAL,
+    extra: `${px(2, -0.9, 10, 1.1, NAVY)}${px(9, 0, 4.4, 0.5, NAVY)}${px(4.8, 4.1, 4.4, 0.6, WOOD_DARK)}${px(6.8, 4.7, 0.3, 0.8, '#ccc')}${px(6.2, 5.4, 1.4, 0.6, '#ccc')}`,
+    armMotion: '0 0;0 -6;0 -6;0 0',
+    motion: move('0 0;0 -1;0 0', '1.4s'),
+  },
+  {
+    name: 'Treasure Hunter',
+    body: CORAL,
+    extra: `${px(0.6, -0.6, 12.8, 0.7, '#b08a4a')}${px(3, -2.2, 8, 1.7, '#b08a4a')}${px(3, -0.9, 8, 0.4, WOOD_DARK)}`,
+    rightArm: `${px(13.3, -1, 0.5, 5, WOOD)}${px(12.7, 4, 1.7, 1.6, '#8F8A82')}`,
+    leftArm: `${px(-2.4, 4.8, 3.2, 2.4, WOOD)}${px(-2.4, 5.6, 3.2, 0.4, GOLDC)}${px(-1, 5.8, 0.5, 0.6, GOLDC)}`,
+    armMotion: '0 0;0 2;0 0',
+    motion: move('0 0;0 -1;0 0', '1s'),
+  },
+  // ---- the storm isles (21-30) ----
+  {
+    name: 'Storm Chaser',
+    body: CORAL,
+    extra: `${px(1, -0.8, 12, 1, '#f2c14e')}${px(3, -2.2, 8, 1.6, '#f2c14e')}${px(2, 4, 10, 2, '#f2c14e')}${px(6.8, 4.2, 0.4, 1.6, '#c99a2e')}${falling([[-1, '0s'], [15, '0.4s'], [3, '0.7s'], [12, '0.2s']], '#8fc3dd')}`,
+    motion: move('-1 0;1 0;-1 0', '0.6s'),
+  },
+  {
+    name: 'Lantern Keeper',
+    body: CORAL,
+    extra: `${px(1.6, -0.8, 10.8, 2, '#4a4440')}${px(1.6, 1.2, 1, 2.4, '#4a4440')}${px(11.4, 1.2, 1, 2.4, '#4a4440')}`,
+    rightArm: `${px(13.6, 1.4, 0.3, 1.4, '#3a3632')}${px(12.8, 2.8, 2, 2.8, '#3a3632')}<rect x="${13.2 * P}" y="${3.2 * P}" width="${1.2 * P}" height="${2 * P}" fill="#ffd27a">${loop('opacity', '1;0.55;0.9;0.6;1', '0.9s')}</rect>`,
+    walk: true,
+    motion: move('-4 0;4 0;-4 0', '3.4s'),
+  },
+  {
+    name: 'Signalman',
+    body: CORAL,
+    extra: px(2, -0.6, 10, 0.8, WHITE),
+    rightArm: `${px(13, -3, 0.4, 5.2, '#ddd')}${px(13.4, -3, 2.4, 1.6, RED)}${px(13.4, -2.2, 2.4, 0.8, '#f2c14e')}`,
+    leftArm: `${px(0.6, -3, 0.4, 5.2, '#ddd')}${px(-1.8, -3, 2.4, 1.6, SEA)}${px(-1.8, -3, 1.2, 0.8, WHITE)}`,
+    armMotion: '0 0;0 3;0 0',
+    leftMotion: '0 3;0 0;0 3',
+    motion: move('0 0;0 -1;0 0', '1s'),
+  },
+  {
+    name: 'Harpooner',
+    body: CORAL,
+    extra: `${px(2.4, -1, 9.2, 1.4, RED)}${px(6.4, -1.8, 1.2, 1, WHITE)}${px(2, 4.4, 10, 0.6, SEA)}`,
+    rightArm: `${px(13.3, -5, 0.5, 10, '#7d5528')}${px(12.9, -6.2, 1.3, 1.4, STEEL)}${px(13.1, -4.8, 0.9, 0.4, STEEL)}`,
+    armMotion: '0 0;0 -2;0 0',
+    motion: move('0 0;0 -2;0 0', '1.6s'),
+  },
+  {
+    name: 'Smuggler',
+    body: CORAL,
+    extra: `${px(1.5, -0.8, 11, 2.4, '#3b3a48')}${px(1.5, 1.6, 1.2, 3, '#3b3a48')}${px(11.3, 1.6, 1.2, 3, '#3b3a48')}`,
+    leftArm: `${px(-2.4, 2.4, 3.4, 3.4, WOOD)}${px(-2.4, 2.4, 3.4, 0.4, WOOD_DARK)}${px(-0.9, 2.4, 0.4, 3.4, WOOD_DARK)}`,
+    walk: true,
+    motion: move('4 0;-4 0;4 0', '2.6s'),
+  },
+  {
+    name: 'Duelist',
+    body: CORAL,
+    extra: `${px(0.8, -0.6, 12.4, 0.7, '#6b4c9a')}${px(3.5, -2.2, 7, 1.7, '#6b4c9a')}${px(8.6, -3.4, 3.4, 0.7, WHITE)}${px(11.4, -3.9, 1.2, 0.7, WHITE)}`,
+    rightArm: `${px(13.6, 2.7, 4.4, 0.3, STEEL)}${px(13.2, 2.1, 0.6, 1.4, BRASS)}`,
+    motion: move('0 0;4 0;0 0;0 0', '1.2s', 'keyTimes="0;0.2;0.5;1"'),
+  },
+  {
+    name: 'Alchemist',
+    body: CORAL,
+    extra: `${px(2.6, 0.2, 8.8, 1, '#5d5a55')}${px(3.4, 0.3, 1.6, 0.8, '#7fe3ff')}${px(9, 0.3, 1.6, 0.8, '#7fe3ff')}${px(2, 4.2, 10, 1.8, '#5a3f6b')}`,
+    rightArm: `${px(13.4, -0.4, 0.8, 1, '#cfe3ea')}${px(12.8, 0.6, 2, 2.4, '#7fb069')}${rising([[13.4, '0s'], [14, '0.8s']], '#b7e09b')}`,
+    armMotion: '0 0;1 0;-1 0;0 0',
+    motion: move('0 0;0 -1;0 0', '1.4s'),
+  },
+  {
+    name: 'Shanty Singer',
+    body: CORAL,
+    extra: `${px(2, -0.6, 10, 0.8, '#3d6e8f')}${px(6, 4, 2, 1, '#5a2a20')}<g>${move('0 0;1 0;0 0', '0.6s')}${px(2.6, 4.4, 8.8, 2, RED)}${px(4, 4.4, 0.4, 2, WHITE)}${px(5.6, 4.4, 0.4, 2, WHITE)}${px(8, 4.4, 0.4, 2, WHITE)}${px(9.6, 4.4, 0.4, 2, WHITE)}</g>${notes}`,
+    motion: move('0 0;0 -2;0 0', '0.9s'),
+  },
+  {
+    name: 'Ghost Sailor',
+    body: '#cfe0ea',
+    ghost: true,
+    extra: `${px(3.5, -1, 7, 1, WHITE)}${px(3, -0.2, 8, 0.5, NAVY)}${px(4.6, 4.2, 4.8, 0.5, '#a8bfcc')}`,
+    eyes: [4, 9].map(x => px(x, 2, 1, 2, '#5a6d7a')).join(''),
+    motion: move('0 0;0 -4;0 0', '2.6s'),
+  },
+  {
+    name: 'Admiral',
+    body: CORAL,
+    extra: `${bicorne()}${px(2, 4, 10, 2, NAVY)}${epaulettes}${px(4, 4.4, 0.8, 1, RED)}${px(5.2, 4.4, 0.8, 1, SEA)}${px(6.4, 4.4, 0.8, 1, GOLDC)}`,
+    motion: move('0 0;0 -1;0 0', '2.2s'),
+  },
+  // ---- the legends (31-40) ----
+  {
+    name: 'Kraken Tamer',
+    body: CORAL,
+    extra: `${px(2, -0.4, 10, 1, '#2f8f8a')}`,
+    leftArm: `<g>${move('0 0;0 -1;0 0', '0.8s')}${dot(-1.2, 4.6, 1.6, '#9a5aa8')}${px(-1.8, 4.2, 0.5, 0.6, INK)}${px(-0.8, 4.2, 0.5, 0.6, INK)}${px(-2.8, 5.8, 0.6, 1.6, '#9a5aa8')}${px(-1.6, 6, 0.6, 1.6, '#9a5aa8')}${px(-0.4, 5.8, 0.6, 1.6, '#9a5aa8')}</g>`,
+    motion: move('0 0;0 -1;0 0', '1.6s'),
+  },
+  {
+    name: 'Star Navigator',
+    body: CORAL,
+    extra: `${px(1.6, -0.8, 10.8, 2, '#22305a')}${px(6.4, -0.4, 1.2, 1.2, '#ffe9a8')}${twinkle([[-2, -3, '0s'], [15, -2, '0.5s'], [16, 3, '1s'], [-2.5, 2, '0.3s']], '#ffe9a8', 0.8, 0.8)}`,
+    rightArm: `${px(12.6, -0.6, 3, 0.4, BRASS)}${px(12.6, -0.6, 0.4, 3, BRASS)}${px(13.2, 0, 2.2, 0.3, BRASS)}${ring(14.6, 1.2, 0.9, BRASS, 0.3)}`,
+    armMotion: '0 0;0 -1;0 0',
+    motion: move('0 0;0 -1;0 0', '2s'),
+  },
+  {
+    name: 'Storm Caller',
+    body: CORAL,
+    extra: `<g>${move('-1 0;1 0;-1 0', '2s')}${px(3, -4.4, 8, 1.8, '#8f9aa6')}${px(2, -3.4, 10, 1.4, '#8f9aa6')}<rect x="${6.8 * P}" y="${-2 * P}" width="${0.7 * P}" height="${1.8 * P}" fill="#ffd27a">${loop('opacity', '0;0;1;0;1;0', '1.6s')}</rect></g>${px(2, 4.2, 10, 1.8, '#3b4a6b')}`,
+    armMotion: '0 0;0 -5;0 0',
+    motion: move('0 0;0 -1;0 0', '1.6s'),
+  },
+  {
+    name: 'Deep-Sea Knight',
+    body: CORAL,
+    extra: `${px(1.6, -1, 10.8, 2.4, STEEL)}${px(6.4, -2.6, 1.2, 1.6, '#2f8f8a')}${px(1.6, 1.4, 1, 2.2, STEEL)}${px(11.4, 1.4, 1, 2.2, STEEL)}${px(2, 4.2, 10, 1.8, '#9fb0b8')}`,
+    leftArm: `${dot(0.2, 3.6, 2, '#e9a3a0')}${px(-0.1, 1.8, 0.4, 3.6, '#c9706b')}${px(-1.4, 2.4, 0.3, 2.6, '#c9706b')}${px(1.5, 2.4, 0.3, 2.6, '#c9706b')}`,
+    rightArm: `${px(13.3, -2, 0.5, 4.4, STEEL)}${px(12.6, 1.8, 1.9, 0.5, BRASS)}`,
+    motion: move('0 0;0 -1;0 0', '1.2s'),
+  },
+  {
+    name: 'Sky Pirate',
+    body: CORAL,
+    extra: `${px(2, -1, 10, 1.6, '#7d5528')}${px(2, 0.6, 1.2, 2, '#7d5528')}${px(10.8, 0.6, 1.2, 2, '#7d5528')}${px(3.4, -0.2, 2.6, 1, '#7fe3ff')}${px(8, -0.2, 2.6, 1, '#7fe3ff')}<g>${move('0 0;2 0;0 0', '0.5s')}${px(9.6, 4, 5.4, 0.9, RED)}</g>`,
+    rightArm: `${px(14.2, -3, 0.15, 5, '#d9d4cc')}<g>${move('0 0;0 -1;0 0', '1.4s')}${dot(14.3, -4.6, 1.7, RED)}${px(13.9, -6, 0.8, 0.6, '#f08a7a')}</g>`,
+    motion: move('0 0;0 -3;0 0', '2.4s'),
+  },
+  {
+    name: 'Ice Breaker',
+    body: '#D0806A',
+    extra: `${px(1.6, -1.8, 10.8, 2.2, '#e8e2d8')}${px(2.4, -1.4, 0.6, 1.6, '#cfc8bc')}${px(5, -1.4, 0.6, 1.6, '#cfc8bc')}${px(8, -1.4, 0.6, 1.6, '#cfc8bc')}${px(10.6, -1.4, 0.6, 1.6, '#cfc8bc')}${falling([[-1, '0s'], [15, '0.5s'], [4, '0.8s']], WHITE, 0.6, 0.6)}`,
+    rightArm: `${px(13.3, -2, 0.5, 4.6, WOOD)}${px(12, -2.4, 3.4, 0.8, '#8F8A82')}${px(11.6, -2.2, 0.6, 0.8, '#8F8A82')}`,
+    armMotion: '0 0;0 -3;0 1;0 0',
+    motion: move('0 0;0 -1;0 0', '0.7s'),
+  },
+  {
+    name: 'Fire Brand',
+    body: CORAL,
+    extra: `${bandana(INK, px(3, 0.3, 8, 0.4, RED))}${px(3, 4.4, 1.2, 0.6, '#5d5a55')}`,
+    rightArm: `${px(13.3, -0.6, 0.6, 3.6, WOOD)}<rect x="${12.8 * P}" y="${-2.6 * P}" width="${1.6 * P}" height="${2 * P}" fill="#f29a3a">${loop('height', `${2 * P};${2.6 * P};${1.8 * P};${2 * P}`, '0.5s')}${loop('y', `${-2.6 * P};${-3.2 * P};${-2.4 * P};${-2.6 * P}`, '0.5s')}</rect>${px(13.2, -1.6, 0.8, 1, '#ffd27a')}`,
+    motion: move('0 0;0 -1;0 0', '0.9s'),
+  },
+  {
+    name: 'Coral Queen',
+    body: '#E9806A',
+    extra: `${px(3, -1, 8, 1, '#ff8fa3')}${px(3, -2.8, 1, 1.8, '#ff8fa3')}${px(4.4, -3.6, 0.8, 1.2, '#ff8fa3')}${px(6.6, -3.4, 1, 2.4, '#ff8fa3')}${px(8.8, -3.6, 0.8, 1.2, '#ff8fa3')}${px(10, -2.8, 1, 1.8, '#ff8fa3')}${[3.4, 5, 6.6, 8.2, 9.8].map(x => dot(x, 4.6, 0.4, '#fff8ee')).join('')}${sparkles}`,
+    motion: move('0 0;0 -2;0 0', '2.4s'),
+  },
+  {
+    name: 'Fleet Commodore',
+    body: CORAL,
+    back: `<g>${move('0 0;1 0;0 0', '1.2s')}${px(1, 1, 12, 6.6, '#6b1f2a')}${px(0.4, 6.6, 1, 1.2, '#6b1f2a')}${px(12.6, 6.6, 1, 1.2, '#6b1f2a')}</g>`,
+    extra: `${bicorne(`${px(5.6, -4.4, 3, 1.6, WHITE)}${px(6.6, -5, 1.2, 0.8, WHITE)}`)}${epaulettes}${px(2, 4, 10, 0.8, GOLDC)}${px(3.6, 4.8, 0.8, 1, RED)}${px(4.8, 4.8, 0.8, 1, SEA)}`,
+    motion: move('0 0;0 -2;0 0', '2.2s'),
+  },
   {
     name: 'Sea Legend',
     body: GOLDC,
@@ -680,15 +903,28 @@ const CLAWDS: Clawd[] = [
 
 /** The big, animated crew mate on the game card. */
 function clawdArt(c: Clawd): string {
-  const arm = c.armMotion ? `${move(c.armMotion, c.name === 'Deckhand' ? '1.2s' : '0.6s')}${c.rightArm ?? ''}` : c.rightArm
+  const right = c.armMotion ? `${move(c.armMotion, c.name === 'Deckhand' ? '1.2s' : '0.6s')}${c.rightArm ?? ''}` : c.rightArm
+  const left = c.leftMotion ? `${move(c.leftMotion, '0.8s')}${c.leftArm ?? ''}` : c.leftArm
   const step = c.walk ? move('0 0;0 -3;0 0;0 0', '0.5s') : ''
-  return clawdShape(c.body, { rightArm: arm, leftArm: c.leftArm, legsA: step }) + c.extra
+  const art = (c.back ?? '') + clawdShape(c.body, { rightArm: right, leftArm: left, legsA: step, eyes: c.eyes }) + c.extra
+  return c.ghost ? `<g opacity="0.72">${art}</g>` : art
 }
 
-/** A still crew mate for the ladder: its outfit, no motion (sparkles off). */
+/** A still crew mate for the crew grid: its outfit, no motion. */
 function miniArt(c: Clawd): string {
-  return clawdShape(c.body, { eyes: stillEyes, rightArm: c.rightArm, leftArm: c.leftArm }) + c.extra.replace(sparkles, '')
+  const still = (s: string) => s.replace(/<animate(Transform)?\b[^>]*\/>/g, '')
+  const art = still((c.back ?? '') + clawdShape(c.body, { eyes: c.eyes ?? stillEyes, rightArm: c.rightArm, leftArm: c.leftArm }) + c.extra)
+    .replace(/ opacity="0"/g, ' opacity="0.9"')
+  return c.ghost ? `<g opacity="0.72">${art}</g>` : art
 }
+
+/** A locked crew mate: a plain outline with a question mark. */
+const lockedArt = (line: string, ink: string) =>
+  `${clawdShape(line, { eyes: '' })}<text x="${7 * P}" y="${4.6 * P}" text-anchor="middle" font-family="${MONO}" font-size="${3.4 * P}" font-weight="700" fill="${ink}">?</text>`
+
+/** One crew mate on its own, framed for a small cell in the crew grid. */
+const crewSvg = (body: string) =>
+  `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${-4 * P} ${-7 * P} ${22 * P} ${16 * P}" width="100%" preserveAspectRatio="xMidYMid meet">${body}</svg>`
 
 const clawdFor = (level: number) => CLAWDS[Math.min(level, CLAWDS.length) - 1] ?? CLAWDS[0]!
 
@@ -722,7 +958,7 @@ function drawGame(E: any, g: ReturnType<typeof gameOf>, meetingsLeft: number, pi
       {Svg ? (
         <Svg
           source={heroSvg(g, meetingsLeft, shown)}
-          alt={`Level ${g.level} ${g.title}, ${g.xp} XP (${g.todoXp} from to-dos, ${g.meetXp} from meetings), ${g.open.length} to-dos open, ${meetingsLeft} meetings left, ${g.doneToday} done today, ${g.streak}-day streak. On deck: ${shown.name}. Crew: ${CLAWDS.map((c, i) => (g.level >= i + 1 ? `${c.name} unlocked` : `${c.name} locked until level ${i + 1}`)).join(', ')}`}
+          alt={`Level ${g.level} ${g.title}, ${g.xp} XP (${g.todoXp} from to-dos, ${g.meetXp} from meetings), ${g.open.length} to-dos open, ${meetingsLeft} meetings left, ${g.doneToday} done today, ${g.streak}-day streak. On deck: ${shown.name}. Crew: ${unlocked} of ${CLAWDS.length} unlocked.`}
         />
       ) : (
         <Box flexDirection="column" borderStyle="round" borderColor={C.coral} paddingX={1}>
@@ -735,20 +971,54 @@ function drawGame(E: any, g: ReturnType<typeof gameOf>, meetingsLeft: number, pi
           <Progress label={`XP to level ${g.level + 1}`} value={g.xp - g.floor} max={g.ceil - g.floor} valueText={`${g.xp} XP`} color={C.coral} />
         </Box>
       )}
-      {unlocked > 1 && (
-        <Box flexDirection="row" flexWrap="wrap" columnGap={1}>
-          <Text mono size="caption" dimColor>
-            ON DECK
-          </Text>
-          {CLAWDS.slice(0, unlocked).map((c, i) => (
-            <Button key={`crew-${i + 1}`} plain onPress={() => void pickCrew($, i + 1)}>
-              {i + 1 === shownLevel ? `● ${c.name}` : c.name}
-            </Button>
-          ))}
-        </Box>
-      )}
+      {Svg && drawCrew(E, g.level, shownLevel, $)}
       {total > 0 && (
         <Progress label="Today" value={g.doneToday} max={total} valueText={`${g.doneToday} of ${total} done today`} color={C.green} />
+      )}
+    </Box>
+  )
+}
+
+/** How many locked crew mates the grid previews after the unlocked ones. */
+const CREW_PREVIEW = 3
+
+/** The crew grid: every unlocked crew mate as its own small drawing, its level number under it puts it on deck. */
+function drawCrew(E: any, level: number, shownLevel: number, $: any) {
+  const { Box, Button, Svg, Text } = E
+  const unlocked = Math.min(level, CLAWDS.length)
+  const shownCount = Math.min(CLAWDS.length, unlocked + CREW_PREVIEW)
+  const hidden = CLAWDS.length - shownCount
+  return (
+    <Box flexDirection="column">
+      <Box flexDirection="row" flexWrap="wrap" columnGap={1}>
+        {CLAWDS.slice(0, shownCount).map((c, i) => {
+          const lv = i + 1
+          const isOn = lv <= unlocked
+          return (
+            <Box key={`cell-${lv}`} flexDirection="column" alignItems="center">
+              <Svg
+                source={crewSvg(isOn ? miniArt(c) : lockedArt(C.tileLine, C.muted))}
+                alt={isOn ? `${c.name}, level ${lv}` : `Locked until level ${lv}`}
+                width={44}
+                height={32}
+              />
+              {isOn ? (
+                <Button key={`crew-${lv}`} plain dimColor={lv !== shownLevel} onPress={() => void pickCrew($, lv)}>
+                  {lv === shownLevel ? `●${lv}` : String(lv)}
+                </Button>
+              ) : (
+                <Text mono size="caption" dimColor>
+                  {String(lv)}
+                </Text>
+              )}
+            </Box>
+          )
+        })}
+      </Box>
+      {hidden > 0 && (
+        <Text mono size="caption" dimColor>
+          {`${hidden} MORE CREW MATES TO FIND`}
+        </Text>
       )}
     </Box>
   )

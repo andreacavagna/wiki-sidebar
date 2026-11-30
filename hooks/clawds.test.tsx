@@ -30,7 +30,7 @@ function engine(on: any, files: Record<string, string>, toasts: string[]) {
   on('process.run', () => ({ value: { exitCode: 0, stdout: '', stderr: '' } }))
 }
 
-test('the level card carries the Clawd ladder and the badges are gone (desktop)', async ($, on) => {
+test('the crew grid shows each unlocked Clawd and its number puts it on the card (desktop)', async ($, on) => {
   const files = { [TODO]: ['# To-do', ...done(20)].join('\n') }
   engine(on, files, [])
   const stored: Record<string, unknown> = {}
@@ -41,23 +41,26 @@ test('the level card carries the Clawd ladder and the badges are gone (desktop)'
   })
   await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
   const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
-  const svgs = await ui.findAll({ type: 'Svg' })
-  expect(svgs.length).toBe(1) // the level card only: no badges
-  const card: any = svgs[0]
-  expect(card?.props?.alt).toContain('Level 6')
-  expect(card?.props?.alt).toContain('Shipwright unlocked')
-  expect(card?.props?.alt).toContain('Swordsman locked until level 7')
-  expect(card?.props?.source).toContain('CREW')
-  expect(card?.props?.isInteractive).toBeUndefined()
-  expect(await ui.find({ type: 'Text', text: /BADGES/ })).toBeUndefined()
-  // pick an earlier crew mate for the top of the card, then press it again to go back to the latest
-  expect((await ui.find({ type: 'Button', key: 'crew-6' }))?.text).toContain('● Shipwright')
+  const svgs: any[] = await ui.findAll({ type: 'Svg' })
+  const hero = () => ui.findAll({ type: 'Svg' }).then((all: any[]) => all[0]?.props?.alt ?? '')
+  expect(svgs[0]?.props?.alt).toContain('Level 6')
+  expect(svgs[0]?.props?.alt).toContain('Crew: 6 of 40 unlocked')
+  expect(svgs[0]?.props?.source).toContain('CREW')
+  // the crew grid: 6 unlocked crew mates and 3 locked previews, each its own drawing
+  expect(svgs.length).toBe(1 + 6 + 3)
+  expect(svgs[6]?.props?.alt).toBe('Shipwright, level 6')
+  expect(svgs[7]?.props?.alt).toBe('Locked until level 7')
+  expect(await ui.find({ type: 'Button', key: 'crew-7' })).toBeUndefined()
+  expect((await ui.find({ type: 'Text', text: /31 MORE CREW MATES/ }))?.text).toContain('31')
+  expect(await ui.find({ type: 'Button', text: /ON DECK/ })).toBeUndefined()
+  // press a crew mate's number to put it on the card; press again to go back to the latest
+  expect((await ui.find({ type: 'Button', key: 'crew-6' }))?.text).toBe('●6')
   await ui.press({ key: 'crew-3' })
-  expect((await ui.find({ type: 'Button', key: 'crew-3' }))?.text).toContain('● Lookout')
-  expect(((await ui.findAll({ type: 'Svg' }))[0] as any)?.props?.alt).toContain('On deck: Lookout')
+  expect((await ui.find({ type: 'Button', key: 'crew-3' }))?.text).toBe('●3')
+  expect(await hero()).toContain('On deck: Lookout')
   expect(stored.crewPick).toBe(3)
   await ui.press({ key: 'crew-3' })
-  expect(((await ui.findAll({ type: 'Svg' }))[0] as any)?.props?.alt).toContain('On deck: Shipwright')
+  expect(await hero()).toContain('On deck: Shipwright')
   await ui.unmount()
 })
 
