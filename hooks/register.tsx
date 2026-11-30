@@ -1008,8 +1008,10 @@ function drawCrew(E: any, level: number, shownLevel: number, $: any) {
                 height={32}
               />
               {isOn ? (
-                <Button key={`crew-${lv}`} plain dimColor={lv !== shownLevel} onPress={() => void pickCrew($, lv)}>
-                  {lv === shownLevel ? `●${lv}` : String(lv)}
+                <Button key={`crew-${lv}`} label={`Show ${c.name}`} plain onPress={() => void pickCrew($, lv)}>
+                  <Text mono size="caption" dimColor={lv !== shownLevel}>
+                    {lv === shownLevel ? `●${lv}` : String(lv)}
+                  </Text>
                 </Button>
               ) : (
                 <Text mono size="caption" dimColor>

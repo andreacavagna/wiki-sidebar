@@ -54,9 +54,10 @@ test('the crew grid shows each unlocked Clawd and its number puts it on the card
   expect((await ui.find({ type: 'Text', text: /31 MORE CREW MATES/ }))?.text).toContain('31')
   expect(await ui.find({ type: 'Button', text: /ON DECK/ })).toBeUndefined()
   // press a crew mate's number to put it on the card; press again to go back to the latest
-  expect((await ui.find({ type: 'Button', key: 'crew-6' }))?.text).toBe('●6')
+  expect(await ui.find({ type: 'Text', text: '●6' })).toBeDefined()
   await ui.press({ key: 'crew-3' })
-  expect((await ui.find({ type: 'Button', key: 'crew-3' }))?.text).toBe('●3')
+  expect(await ui.find({ type: 'Text', text: '●3' })).toBeDefined()
+  expect(await ui.find({ type: 'Text', text: '●6' })).toBeUndefined()
   expect(await hero()).toContain('On deck: Lookout')
   expect(stored.crewPick).toBe(3)
   await ui.press({ key: 'crew-3' })
