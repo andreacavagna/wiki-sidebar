@@ -33,6 +33,7 @@ function engine(on: any, files: Record<string, string>, opened: string[]) {
   on('command.register', () => ({ value: { command: 'wiki' } }))
   on('ui.open', () => ({ value: { isPlaced: true } }))
   on('prompt.submit', (_: any, e: any) => ({ text: e.text }))
+  on('tool.call', () => ({ result: 'started', text: 'Session started' }))
   on('ui.toast', () => ({ value: undefined }))
   on('theme.set', () => ({ value: { isDrawn: true } }))
   on('session.start', (_: any, e: any) => ({ cwd: e.cwd }))

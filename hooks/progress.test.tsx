@@ -24,6 +24,7 @@ for (const surface of ['terminal', 'desktop'] as const) {
     on('theme.set', () => ({ value: { isDrawn: true } }))
     on('session.start', (_: any, e: any) => ({ cwd: e.cwd }))
     on('prompt.submit', (_: any, e: any) => ({ text: e.text }))
+    on('tool.call', () => ({ result: 'started', text: 'Session started' }))
     on('fs.exists', (_: any, e: any) => ({ value: e.path in files }))
     on('fs.read', (_: any, e: any) => ({ value: files[e.path] ?? '' }))
     on('fs.write', (_: any, e: any) => {

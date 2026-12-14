@@ -300,10 +300,25 @@ function startPrompt(t: TodoItem): string {
   ].join('\n')
 }
 
-function startTodo($: any, t: TodoItem) {
-  askClaude($, startPrompt(t))
+const START_BACKGROUND =
+  'Started from the wiki-sidebar "To-do quests" pane in the LLM Wiki Obsidian vault. The person pressed Start on an open item from todo.md. Work in this vault folder and follow CLAUDE.md: read the linked source first; drafts only for anything outward-facing (Slack, Notion, Jira, email); do not tick the item in todo.md.'
+
+/**
+ * Start works on a to-do in its own chat, whatever its kind (Slack, Notion, Jira, meeting, artifact, Workday):
+ * a fresh session in the vault, so the chat the pane sits beside gets nothing. If the app refuses
+ * or has no such tool, the prompt goes to the clipboard to paste in a new chat.
+ */
+async function startTodo($: any, t: TodoItem) {
+  const title = `To-do: ${t.text}`
+  const opened = await prepInNewChat($, `“${cut(t.text, 40)}”`, title, startPrompt(t), 'Start', START_BACKGROUND)
+  if (opened) {
+    void $.ui.toast(`${t.isStarted ? 'Continuing' : 'Started'} (new chat): ${cut(t.text, 40)}`)
+  } else {
+    const copied = await $.ui.copy({ text: startPrompt(t) }).catch(() => ({ isCopied: false }))
+    void $.ui.toast(copied.isCopied ? 'No new chat: prompt copied, paste it in one' : `Couldn't open a new chat for ${cut(t.text, 40)}`)
+    if (!copied.isCopied) return // nothing started, leave the to-do as it was
+  }
   if (!t.isStarted) void setStarted($, t.id, true)
-  void $.ui.toast(`${t.isStarted ? 'Continuing' : 'Started'}: ${cut(t.text, 40)}`)
 }
 
 // ---------- meetings ----------
@@ -347,17 +362,24 @@ const PREP_BACKGROUND =
  * Sonnet) so the chat the pane sits beside gets nothing. If the app refuses or has no such tool,
  * the prompt goes to the clipboard instead of into this chat.
  */
-async function prepInNewChat($: any, what: string, title: string, prompt: string): Promise<boolean> {
+async function prepInNewChat(
+  $: any,
+  what: string,
+  title: string,
+  prompt: string,
+  button = 'Prepare',
+  background = PREP_BACKGROUND,
+): Promise<boolean> {
   const call = (extra: Record<string, unknown>) =>
     $.tool.call({
       tool: START_SESSION_TOOL,
-      consent: `The user pressed Prepare in the wiki-sidebar pane for ${what}, asking for the prep to run in a new chat.`,
+      consent: `The user pressed ${button} in the wiki-sidebar pane for ${what}, asking for it to run in a new chat.`,
       initiation: 'user_asked',
       context: 'fresh',
       use_worktree: false,
       title: cut(title, 58),
       prompt,
-      background: PREP_BACKGROUND,
+      background,
       ...extra,
     })
   try {
