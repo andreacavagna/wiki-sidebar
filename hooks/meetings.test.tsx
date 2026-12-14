@@ -74,7 +74,20 @@ const PANE = {
   },
 } as const
 
-function engine(on: any, files: Record<string, string>, prompts: any[], calls: any[], store: Record<string, unknown> = {}) {
+type Opts = { sessions?: any[]; copies?: any[]; refuse?: boolean; rejectModel?: boolean }
+
+function engine(on: any, files: Record<string, string>, prompts: any[], calls: any[], store: Record<string, unknown> = {}, o: Opts = {}) {
+  // Prepare starts a separate chat through the app's start_session tool; a refusal falls back to the clipboard
+  on('tool.call', (_: any, e: any) => {
+    o.sessions?.push(e)
+    if (o.refuse) return { deny: 'refused' }
+    if (o.rejectModel && e.model) return { deny: 'unknown model' }
+    return { result: 'started', text: 'Session started' }
+  })
+  on('ui.copy', (_: any, e: any) => {
+    o.copies?.push(e)
+    return { value: { isCopied: true } }
+  })
   on('store.get', (_: any, e: any) => ({ value: store[e.key] }))
   on('store.set', (_: any, e: any) => {
     store[e.key] = JSON.parse(JSON.stringify(e.value))
@@ -146,14 +159,23 @@ for (const surface of ['terminal', 'desktop'] as const) {
     const prompts: any[] = []
     const calls: any[] = []
     const store: Record<string, unknown> = {}
-    engine(on, files, prompts, calls, store)
+    const sessions: any[] = []
+    engine(on, files, prompts, calls, store, { sessions })
     await $.session.start({ cwd: '/', surface, isInteractive: true })
 
     const ui = await $.ui.mount({ ...PANE, surface })
     await ui.press({ key: 'row-up-training' })
     await ui.press({ key: 'mnext-training' })
-    expect(prompts.length).toBe(1)
-    const text: string = prompts[0].text
+    // Prepare runs in its own chat: this chat gets nothing
+    expect(prompts.length).toBe(0)
+    expect(sessions.length).toBe(1)
+    expect(sessions[0].tool).toBe('mcp__ccd_session__start_session')
+    expect(sessions[0].initiation).toBe('user_asked')
+    expect(sessions[0].context).toBe('fresh')
+    expect(sessions[0].use_worktree).toBe(false)
+    expect(sessions[0].model).toBe('sonnet')
+    expect(sessions[0].title).toContain('Prep: Tags back office training')
+    const text: string = sessions[0].prompt
     expect(text).toContain('Meeting: Tags back office training')
     expect(text).toContain('my role: host')
     expect(text).toContain('Agenda: what changed')
@@ -179,6 +201,40 @@ for (const surface of ['terminal', 'desktop'] as const) {
     await ui.press({ key: 'toggle-handled-meetings' })
     await ui.press({ key: 'unmark-oneone' })
     expect((await ui.find({ type: 'Text', text: /1:1 Andrea/ }))?.text).toContain('Ale')
+    await ui.unmount()
+  })
+
+  test(`if the app refuses a new chat, Prepare copies the prompt and still sends nothing to this chat (${surface})`, async ($, on) => {
+    const files: Record<string, string> = { [TODO]: SEED }
+    const prompts: any[] = []
+    const sessions: any[] = []
+    const copies: any[] = []
+    engine(on, files, prompts, [], {}, { sessions, copies, refuse: true })
+    await $.session.start({ cwd: '/', surface, isInteractive: true })
+    const ui = await $.ui.mount({ ...PANE, surface })
+    await ui.press({ key: 'row-up-training' })
+    await ui.press({ key: 'mnext-training' })
+    expect(prompts.length).toBe(0)
+    expect(copies.length).toBe(1)
+    expect(copies[0].text).toContain('Meeting: Tags back office training')
+    await ui.unmount()
+  })
+
+  test(`an app that rejects the model hint still starts the chat without it; Prep my day is one chat for all (${surface})`, async ($, on) => {
+    const files: Record<string, string> = { [TODO]: SEED }
+    const prompts: any[] = []
+    const sessions: any[] = []
+    engine(on, files, prompts, [], {}, { sessions, rejectModel: true })
+    await $.session.start({ cwd: '/', surface, isInteractive: true })
+    const ui = await $.ui.mount({ ...PANE, surface })
+    await ui.press({ key: 'prep-day' })
+    expect(prompts.length).toBe(0)
+    expect(sessions.length).toBe(2) // with the model hint, then without
+    expect(sessions[0].model).toBe('sonnet')
+    expect(sessions[1].model).toBeUndefined()
+    expect(sessions[1].prompt).toContain('remaining meetings today')
+    expect(sessions[1].prompt).toContain('Tags back office training')
+    expect(sessions[1].prompt).toContain('1:1 Andrea / Ale')
     await ui.unmount()
   })
 }

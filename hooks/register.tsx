@@ -336,9 +336,55 @@ async function refreshMeetings($: any, opts: { onlyPrep?: boolean } = {}) {
   }
 }
 
-function prepMeeting($: any, m: MeetingItem, day: string) {
-  askClaude($, prepPrompt(m, day))
-  void $.ui.toast(`Preparing: ${cut(m.title, 40)}`)
+/** The Claude Code desktop app's own tool that starts a separate session; a mod reaches it through `$.tool.call`. */
+const START_SESSION_TOOL = 'mcp__ccd_session__start_session'
+
+const PREP_BACKGROUND =
+  'Started from the wiki-sidebar "To-do quests" pane in the LLM Wiki Obsidian vault. The person pressed Prepare. Work in this vault folder, follow CLAUDE.md: read-only on Notion, Jira, Slack and Gmail, write only the prep note(s) named in the prompt, nothing sent or posted.'
+
+/**
+ * Run a prep prompt in a new chat: a fresh Claude Code session (desktop app, vault folder, no worktree,
+ * Sonnet) so the chat the pane sits beside gets nothing. If the app refuses or has no such tool,
+ * the prompt goes to the clipboard instead of into this chat.
+ */
+async function prepInNewChat($: any, what: string, title: string, prompt: string): Promise<boolean> {
+  const call = (extra: Record<string, unknown>) =>
+    $.tool.call({
+      tool: START_SESSION_TOOL,
+      consent: `The user pressed Prepare in the wiki-sidebar pane for ${what}, asking for the prep to run in a new chat.`,
+      initiation: 'user_asked',
+      context: 'fresh',
+      use_worktree: false,
+      title: cut(title, 58),
+      prompt,
+      background: PREP_BACKGROUND,
+      ...extra,
+    })
+  try {
+    let res = await call({ model: 'sonnet' })
+    // an app that does not take the model hint still starts the chat on its default
+    if (res.deny || res.isError) res = await call({})
+    return !res.deny && !res.isError
+  } catch {
+    return false
+  }
+}
+
+async function prepOrCopy($: any, what: string, title: string, prompt: string) {
+  if (await prepInNewChat($, what, title, prompt)) {
+    void $.ui.toast(`Preparing ${what} (new chat)`)
+    return
+  }
+  const copied = await $.ui.copy({ text: prompt }).catch(() => ({ isCopied: false }))
+  void $.ui.toast(copied.isCopied ? `No new chat: prep prompt copied, paste it in one` : `Couldn't open a new chat for ${what}`)
+}
+
+async function prepMeeting($: any, m: MeetingItem, day: string) {
+  await prepOrCopy($, `“${cut(m.title, 40)}”`, `Prep: ${m.title}`, prepPrompt(m, day))
+}
+
+async function prepDay($: any, ms: MeetingItem[], day: string) {
+  await prepOrCopy($, `${ms.length} meetings`, `Prep my day (${ms.length} meetings)`, prepDayPrompt(ms, day))
 }
 
 async function openPrep($: any, m: MeetingItem) {
@@ -1076,7 +1122,7 @@ function MeetingCard($: any, E: any, m: MeetingItem, day: string, textLen: numbe
       {!mark ? (
         <Box flexDirection="row" gap={1} flexWrap="wrap">
           {needsPrep ? (
-            <Button key={`mnext-${m.id}`} variant="primary" onPress={() => prepMeeting($, m, day)}>
+            <Button key={`mnext-${m.id}`} variant="primary" onPress={() => void prepMeeting($, m, day)}>
               ▶ Prepare
             </Button>
           ) : (
@@ -1316,7 +1362,7 @@ function drawDay($: any, E: any, v: DayView) {
       )}
       {unprepared.length > 1 ? (
         <Box flexDirection="row">
-          <Button key="prep-day" plain onPress={() => askClaude($, prepDayPrompt(unprepared, day))}>
+          <Button key="prep-day" plain onPress={() => void prepDay($, unprepared, day)}>
             ▶ Prep my day ({unprepared.length})
           </Button>
         </Box>
