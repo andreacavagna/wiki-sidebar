@@ -9,7 +9,7 @@ A Claude Code mod for the LLM Wiki Obsidian vault. It opens a "To-do quests" pan
 - **Prepare** opens a new chat (Sonnet, vault folder, its own session, so this chat stays clean; if the app refuses, the prompt is copied to the clipboard). It asks Claude to retrieve the context (earlier notes in `raw/meetings`, wiki pages, links in the invite, Slack/Notion, `todo.md`) and write a prep note to `meeting-prep/YYYY-MM-DD-<slug>.md` in the vault. Once the note exists the card shows **Prep** (opens it in Obsidian). **Prep my day** does all the unprepared ones in one go.
 - The pane opens when a session starts.
 - `/wiki` reopens it and prints the to-do list.
-- The NEXT to-do has a **Start** button: it sends "Start working on: <item> (<link>) · <source>" to the chat, with the vault rule that anything outward-facing is a draft for review. Done items have none.
+- The NEXT to-do has a **Start** button: it opens the item in its own new chat (fresh session in the vault, Sonnet, whatever the kind: Slack, Notion, Jira, meeting, artifact, Workday) with "Start working on: <item> (<link>) · <source>" and the vault rule that anything outward-facing is a draft for review. This chat gets nothing. If the app refuses a new chat, the prompt is copied to paste in one. Done items have none.
 - Asking in plain words also opens it: "open the wiki sidebar", "show the sidebar", "apri la sidebar".
 
 ## Install
