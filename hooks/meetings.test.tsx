@@ -104,7 +104,7 @@ function engine(on: any, files: Record<string, string>, prompts: any[], calls: a
 }
 
 for (const surface of ['terminal', 'desktop'] as const) {
-  test(`to-dos and meetings both open by default; both sections toggle (${surface})`, async ($, on) => {
+  test(`to-dos and meetings share one day line, open by default; it folds from its header (${surface})`, async ($, on) => {
     const files: Record<string, string> = { [TODO]: SEED }
     const prompts: any[] = []
     const calls: any[] = []
@@ -114,13 +114,18 @@ for (const surface of ['terminal', 'desktop'] as const) {
     const ui = await $.ui.mount({ ...PANE, surface })
     // both lists show at once: to-dos and today's meetings
     expect((await ui.find({ type: 'Text', text: /Send David/ }))?.text).toContain('Send David')
-    expect((await ui.find({ type: 'Button', text: /MEETINGS TODAY · 2/ }))?.text).toContain('▾')
+    expect((await ui.find({ type: 'Button', key: 'toggle-today' }))?.text).toContain('▾')
+    expect((await ui.find({ type: 'Text', text: /2 MEETINGS · 1 TO DO/ }))?.text).toContain('2 MEETINGS')
+    // the meeting an hour away is NEXT, expanded with its call to action; the others are one-line rows
+    expect((await ui.find({ type: 'Text', text: /NEXT/ }))?.text).toContain('IN')
     expect((await ui.find({ type: 'Text', text: /1:1 Andrea/ }))?.text).toContain('Ale')
     expect((await ui.find({ type: 'Text', text: /Tags back office training/ }))?.text).toContain('training')
     expect(await ui.find({ type: 'Text', text: /JE Daily/ })).toBeUndefined() // declined
     expect(await ui.find({ type: 'Text', text: /Pausa pranzo/ })).toBeUndefined() // out of office
     expect(await ui.find({ type: 'Text', text: /Earlier sync/ })).toBeUndefined() // past, folded
     expect((await ui.find({ type: 'Text', text: /1:1 with Ale/ }))?.text).toContain('bring updates')
+    expect(await ui.find({ type: 'Text', text: /You host/ })).toBeUndefined() // a row has no call to action
+    await ui.press({ key: 'row-up-training' }) // ↑ makes it NEXT
     expect((await ui.find({ type: 'Text', text: /You host/ }))?.text).toContain('agenda')
     expect(calls[0]?.server).toBe('cal')
     expect(calls[0]?.tool).toBe('list_events')
@@ -128,12 +133,11 @@ for (const surface of ['terminal', 'desktop'] as const) {
     await ui.press({ key: 'toggle-past-meetings' })
     expect((await ui.find({ type: 'Text', text: /Earlier sync/ }))?.text).toContain('Earlier')
 
-    // each section still folds from its header
-    await ui.press({ key: 'toggle-todos' })
+    // the whole line folds from its header
+    await ui.press({ key: 'toggle-today' })
     expect(await ui.find({ type: 'Text', text: /Send David/ })).toBeUndefined()
-    await ui.press({ key: 'toggle-meetings' })
     expect(await ui.find({ type: 'Text', text: /1:1 Andrea/ })).toBeUndefined()
-    expect((await ui.find({ type: 'Button', text: /MEETINGS TODAY · 2/ }))?.text).toContain('▸')
+    expect((await ui.find({ type: 'Button', key: 'toggle-today' }))?.text).toContain('▸')
     await ui.unmount()
   })
 
@@ -146,6 +150,7 @@ for (const surface of ['terminal', 'desktop'] as const) {
     await $.session.start({ cwd: '/', surface, isInteractive: true })
 
     const ui = await $.ui.mount({ ...PANE, surface })
+    await ui.press({ key: 'row-up-training' })
     await ui.press({ key: 'mnext-training' })
     expect(prompts.length).toBe(1)
     const text: string = prompts[0].text
@@ -166,9 +171,9 @@ for (const surface of ['terminal', 'desktop'] as const) {
     expect((await ui.find({ type: 'Button', key: 'mnext-training' }))?.text).toContain('Done')
     await ui.press({ key: 'mnext-training' })
     expect(await ui.find({ type: 'Text', text: /Tags back office training/ })).toBeUndefined()
-    expect((await ui.find({ type: 'Button', text: /MEETINGS TODAY · 1/ }))?.text).toContain('1')
+    expect((await ui.find({ type: 'Text', text: /1 MEETING · 1 TO DO/ }))?.text).toContain('1 MEETING')
     await ui.press({ key: 'mskip-oneone' })
-    expect((await ui.find({ type: 'Button', text: /1 done · 1 skipped/ }))?.key).toBe('toggle-handled-meetings')
+    expect((await ui.find({ type: 'Button', text: /1 meeting done · 1 skipped/ }))?.key).toBe('toggle-handled-meetings')
     const stored: any = store.meetingLog
     expect(Object.values(stored).map((x: any) => x.status).sort()).toEqual(['done', 'skipped'])
     await ui.press({ key: 'toggle-handled-meetings' })

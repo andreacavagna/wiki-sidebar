@@ -80,13 +80,12 @@ declare module 'claude-code' {
       showDone: boolean
       meetings: Shaped<MeetingsSnapshot | null>
       meetingsBusy: boolean
-      todosOpen: boolean
-      meetingsOpen: boolean
+      dayOpen: boolean
+      pinned: string
       showPastMeetings: boolean
       meetingLog: Shaped<MeetingLog>
       showMeetingsHandled: boolean
-      showAllTodos: boolean
-      showAllMeetings: boolean
+      showAllRows: boolean
     }
   }
 }

@@ -36,8 +36,10 @@ test('the level card is one short drawing: no crew names, nothing to press (desk
   await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
   const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
   const svgs: any[] = await ui.findAll({ type: 'Svg' })
-  expect(svgs.length).toBe(1)
-  const card = svgs[0]?.props
+  const cards = svgs.filter(s => String(s.props?.alt).startsWith('Level'))
+  expect(cards.length).toBe(1)
+  expect(svgs.some(s => String(s.props?.alt).startsWith('Now'))).toBe(true) // the day line's NOW marker
+  const card = cards[0]?.props
   expect(card?.alt).toContain('Level 6')
   expect(card?.alt).toContain('Crew: 6 of 40 unlocked')
   expect(card?.source).toContain('CREW')

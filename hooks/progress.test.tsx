@@ -34,10 +34,15 @@ for (const surface of ['terminal', 'desktop'] as const) {
     await $.session.start({ cwd: '/', surface, isInteractive: true })
     const ui = await $.ui.mount({ ...PANE, surface })
 
+    // only the NEXT card carries a primary button; the other to-do is a row with ↑
     const nexts = (await ui.findAll({ type: 'Button' })).filter((b: any) => String(b.key).startsWith('next-'))
-    expect(nexts.length).toBe(2)
-    const workdayKey = String(nexts[1]!.key)
-    const workdayId = workdayKey.slice('next-'.length)
+    expect(nexts.length).toBe(1)
+    const ups = (await ui.findAll({ type: 'Button' })).filter((b: any) => String(b.key).startsWith('row-up-'))
+    expect(ups.length).toBe(1)
+    const workdayId = String(ups[0]!.key).slice('row-up-'.length)
+    const workdayKey = `next-${workdayId}`
+    await ui.press({ key: ups[0]!.key })
+    expect(await ui.find({ type: 'Button', key: workdayKey })).toBeDefined() // ↑ made it NEXT
     await ui.press({ key: workdayKey })
     expect(files[TODO]).toContain('- [/] [Performance review')
     expect(await ui.find({ type: 'Text', text: /IN PROGRESS/ })).toBeDefined()

@@ -3,7 +3,7 @@ import type { Register, ThemeSetArgs } from 'claude-code'
 
 import type { MeetingItem, MeetingLog, MeetingMark, MeetingsSnapshot, Snapshot, TodoItem, TodoKind } from '../types'
 import { makeColors } from './make-colors.js'
-import { dayIn, fetchMeetings, isLive, isPast, prepDayPrompt, prepPrompt } from './meetings'
+import { dayIn, fetchMeetings, hhmm, isLive, isPast, prepDayPrompt, prepPrompt } from './meetings'
 
 // "Ember quest": warm charcoal by night, warm paper by day, coral accent (matches the quest board tiles).
 const { theme: emberColors, problems: lookProblems } = makeColors({
@@ -50,13 +50,14 @@ const busy = atom({ plugin: 'wiki-sidebar', key: 'busy' } as const, false)
 const showDone = atom({ plugin: 'wiki-sidebar', key: 'showDone' } as const, false)
 const meetings = atom({ plugin: 'wiki-sidebar', key: 'meetings' } as const, null, { shape: 'meetings-1' })
 const meetingsBusy = atom({ plugin: 'wiki-sidebar', key: 'meetingsBusy' } as const, false)
-// To-dos and meetings both open by default: both toggle from their section header.
-const todosOpen = atom({ plugin: 'wiki-sidebar', key: 'todosOpen' } as const, true)
-const meetingsOpen = atom({ plugin: 'wiki-sidebar', key: 'meetingsOpen' } as const, true)
-// Each list shows its first few; the rest unfold, so the card, to-dos and meetings all fit in view.
-const showAllTodos = atom({ plugin: 'wiki-sidebar', key: 'showAllTodos' } as const, false)
-const showAllMeetings = atom({ plugin: 'wiki-sidebar', key: 'showAllMeetings' } as const, false)
-const LIST_PEEK = 3
+// Today is one line: it folds from its header; the rest of the rows unfold under "N more later".
+const dayOpen = atom({ plugin: 'wiki-sidebar', key: 'dayOpen' } as const, true)
+const showAllRows = atom({ plugin: 'wiki-sidebar', key: 'showAllRows' } as const, false)
+// The row you pressed ↑ on becomes the NEXT card ('' = automatic).
+const pinned = atom({ plugin: 'wiki-sidebar', key: 'pinned' } as const, '')
+const ROWS_PEEK = 5
+const GAP_TODOS = 2
+const SOON_MS = 60 * 60 * 1000
 const showPastMeetings = atom({ plugin: 'wiki-sidebar', key: 'showPastMeetings' } as const, false)
 const showMeetingsHandled = atom({ plugin: 'wiki-sidebar', key: 'showMeetingsHandled' } as const, false)
 // Meetings marked done or skipped: the session's copy of what $.store keeps across sessions.
@@ -958,18 +959,23 @@ function drawGame(E: any, g: ReturnType<typeof gameOf>, meetingsLeft: number) {
 }
 
 /** One to-do: one button that moves it along (Start, then Done), ✕ to skip, the title links to where it gets done. */
-function TodoCard($: any, E: any, t: TodoItem, textLen: number) {
+function TodoCard($: any, E: any, t: TodoItem, textLen: number, isNext = false) {
   const { Box, Text, Button, Link } = E
   return (
     <Box
       key={`q-${t.id}`}
       flexDirection="column"
       borderStyle="round"
-      borderColor={t.isStarted ? C.coral : C.tileLine}
+      borderColor={t.isStarted || isNext ? C.coral : C.tileLine}
       paddingX={1}
     >
       <Box flexDirection="row" justifyContent="space-between" alignItems="center">
         <Box flexDirection="row" gap={1}>
+          {isNext ? (
+            <Text mono size="caption" weight="bold" color={C.coral}>
+              NEXT ·
+            </Text>
+          ) : null}
           <Text mono size="caption" weight="bold" color={KIND[t.kind].color}>
             {KIND[t.kind].label}
           </Text>
@@ -1006,64 +1012,8 @@ function TodoCard($: any, E: any, t: TodoItem, textLen: number) {
   )
 }
 
-function drawTodos($: any, E: any, snap: Snapshot | null, g: ReturnType<typeof gameOf>, isShowingDone: boolean, isShowingAll: boolean, textLen: number) {
-  const { Box, Text, Button } = E
-  if (!snap) return <Text dimColor>Loading your to-dos…</Text>
-  if (snap.error) {
-    return (
-      <Box flexDirection="column" gap={1}>
-        <Text color={C.coral}>{snap.error}</Text>
-        <Button key="retry" onPress={() => void refresh($)}>
-          Retry
-        </Button>
-      </Box>
-    )
-  }
-  const handled = g.closed.length + g.skipped.length
-  return (
-    <Box flexDirection="column" gap={1}>
-      {g.open.length === 0 && <Text color={C.green}>Nothing pending. 🏆</Text>}
-      {(isShowingAll ? g.open : g.open.slice(0, LIST_PEEK)).map(t => TodoCard($, E, t, textLen))}
-      {g.open.length > LIST_PEEK && (
-        <Button key="toggle-all-todos" plain dimColor onPress={() => void update($, showAllTodos, v => !v)}>
-          {isShowingAll ? '▴ show fewer' : `▸ ${g.open.length - LIST_PEEK} more to do`}
-        </Button>
-      )}
-      {handled > 0 && (
-        <Button key="toggle-done" plain dimColor onPress={() => void update($, showDone, v => !v)}>
-          {isShowingDone ? '▾' : '▸'} {g.closed.length} done{g.skipped.length ? ` · ${g.skipped.length} skipped` : ''}
-        </Button>
-      )}
-      {isShowingDone &&
-        g.closed.map(t => (
-          <Box key={`c-${t.id}`} flexDirection="row" gap={1} paddingX={1}>
-            <Button key={`undo-${t.id}`} plain dimColor onPress={() => void toggleDone($, t.id)}>
-              ☑
-            </Button>
-            <Box flexGrow={1} flexShrink={1}>
-              <Text dimColor strikethrough>
-                {cut(t.text, textLen)}
-              </Text>
-            </Box>
-          </Box>
-        ))}
-      {isShowingDone &&
-        g.skipped.map(t => (
-          <Box key={`s-${t.id}`} flexDirection="row" gap={1} paddingX={1}>
-            <Button key={`unskip-${t.id}`} plain dimColor onPress={() => void setSkipped($, t.id, false)}>
-              ↺
-            </Button>
-            <Box flexGrow={1} flexShrink={1}>
-              <Text dimColor>skipped · {cut(t.text, textLen)}</Text>
-            </Box>
-          </Box>
-        ))}
-    </Box>
-  )
-}
-
 /** One meeting: Prepare, then Done (+XP); ✕ to skip; Join while it can still be joined; the title links to the event. */
-function MeetingCard($: any, E: any, m: MeetingItem, day: string, textLen: number, now: number, mark?: MeetingMark) {
+function MeetingCard($: any, E: any, m: MeetingItem, day: string, textLen: number, now: number, mark?: MeetingMark, isNext = false) {
   const { Box, Text, Button, Link } = E
   const live = isLive(m, now)
   const past = isPast(m, now)
@@ -1075,11 +1025,16 @@ function MeetingCard($: any, E: any, m: MeetingItem, day: string, textLen: numbe
       key={`m-${m.id}`}
       flexDirection="column"
       borderStyle="round"
-      borderColor={mark ? C.tileLine : live ? C.coral : m.hasPrep ? C.green : C.tileLine}
+      borderColor={mark ? C.tileLine : live || isNext ? C.coral : m.hasPrep ? C.green : C.tileLine}
       paddingX={1}
     >
       <Box flexDirection="row" justifyContent="space-between" alignItems="center">
         <Box flexDirection="row" gap={1} flexWrap="wrap" flexShrink={1}>
+          {isNext && !live && !mark ? (
+            <Text mono size="caption" weight="bold" color={C.coral}>
+              NEXT{Date.parse(m.start) > now ? ` · IN ${Math.max(1, Math.round((Date.parse(m.start) - now) / 60000))} MIN` : ''} ·
+            </Text>
+          ) : null}
           <Text mono size="caption" weight="bold" color={past || mark ? C.muted : C.ink}>
             {m.startLabel}–{m.endLabel}
           </Text>
@@ -1145,30 +1100,204 @@ function MeetingCard($: any, E: any, m: MeetingItem, day: string, textLen: numbe
   )
 }
 
-function drawMeetings(
-  $: any,
-  E: any,
-  ms: MeetingsSnapshot | null,
-  log: MeetingLog,
-  isShowingPast: boolean,
-  isShowingHandled: boolean,
-  isShowingAll: boolean,
-  isBusy: boolean,
-  textLen: number,
-) {
+// ---------- the day line: meetings at their times, to-dos in the gaps, one expanded NEXT card ----------
+
+type Entry = { key: string; kind: 'meeting'; m: MeetingItem } | { key: string; kind: 'todo'; t: TodoItem }
+
+/** Meetings in time order, to-dos (in-progress first) filling the gaps two at a time, the rest after the last meeting. */
+function sequence(meets: MeetingItem[], todos: TodoItem[]): Entry[] {
+  const out: Entry[] = []
+  const queue = [...todos]
+  const fill = () => {
+    for (let i = 0; i < GAP_TODOS; i++) {
+      const t = queue.shift()
+      if (!t) return
+      out.push({ key: `t:${t.id}`, kind: 'todo', t })
+    }
+  }
+  fill()
+  for (const m of meets) {
+    out.push({ key: `m:${m.id}`, kind: 'meeting', m })
+    fill()
+  }
+  for (const t of queue) out.push({ key: `t:${t.id}`, kind: 'todo', t })
+  return out
+}
+
+/** NEXT: the one you pinned; else a meeting that is live or starts within the hour; else the first to-do. */
+function pickNext(entries: Entry[], now: number, pin: string): Entry | undefined {
+  const pinned = entries.find(e => e.key === pin)
+  if (pinned) return pinned
+  const firstMeeting = entries.find(e => e.kind === 'meeting')
+  if (firstMeeting?.kind === 'meeting' && Date.parse(firstMeeting.m.start) - now <= SOON_MS) return firstMeeting
+  return entries.find(e => e.kind === 'todo') ?? firstMeeting
+}
+
+/** The coral NOW marker: a dot that pulses once every 2.4 s and a line fading to the right. */
+const nowSvg = (label: string) =>
+  svgRoot(
+    20,
+    `<defs><linearGradient id="nl" x1="0" x2="1"><stop offset="0" stop-color="${C.coral}"/><stop offset="1" stop-color="${C.coral}" stop-opacity="0"/></linearGradient></defs>
+  <circle cx="10" cy="10" r="3.5" fill="${C.coral}"/>
+  <circle cx="10" cy="10" r="3.5" fill="none" stroke="${C.coral}" stroke-width="1.2" opacity="0">${loop('r', '3.5;9', '2.4s')}${loop('opacity', '0.7;0', '2.4s')}</circle>
+  <text x="24" y="13" font-family="${MONO}" font-size="9" font-weight="700" letter-spacing="1" fill="${C.coral}">NOW ${esc(label)}</text>
+  <rect x="86" y="9.5" width="${W - 96}" height="1" fill="url(#nl)"/>`,
+  )
+
+function NowMark(E: any, label: string, isTerminal: boolean) {
+  const { Text } = E
+  return E.Svg && !isTerminal ? (
+    <E.Svg key="now-mark" source={nowSvg(label)} alt={`Now, ${label}`} />
+  ) : (
+    <Text key="now-mark" mono size="caption" weight="bold" color={C.coral}>
+      {`● NOW ${label} ────────`}
+    </Text>
+  )
+}
+
+/** One line: time, kind, title (links out), ↑ makes it NEXT, ✕ skips it. Only NEXT carries a primary button. */
+function DayRow($: any, E: any, e: Entry, day: string, textLen: number) {
+  const { Box, Text, Button, Link } = E
+  const isMeeting = e.kind === 'meeting'
+  const id = isMeeting ? e.m.id : e.t.id
+  const label = isMeeting ? ROLE[e.m.role] : KIND[e.t.kind]
+  const url = isMeeting ? e.m.link : e.t.url
+  const raw = isMeeting ? e.m.title : `${e.t.isStarted ? '◐ ' : ''}${e.t.text}`
+  const title = cut(raw, Math.max(20, textLen - 18))
+  return (
+    <Box key={`row-${e.key}`} flexDirection="row" gap={1} alignItems="center">
+      <Text mono size="caption" color={C.muted}>
+        {isMeeting ? e.m.startLabel : '  ·  '}
+      </Text>
+      <Text mono size="caption" weight="bold" color={label.color}>
+        {label.label}
+      </Text>
+      <Box flexGrow={1} flexShrink={1}>
+        <Text>{url ? <Link href={url}>{title}</Link> : title}</Text>
+      </Box>
+      {isMeeting && e.m.hasPrep ? (
+        <Text mono size="caption" color={C.green}>
+          prep ✓
+        </Text>
+      ) : null}
+      <Button key={`row-up-${id}`} plain dimColor onPress={() => void update($, pinned, () => e.key)}>
+        ↑
+      </Button>
+      <Button
+        key={`row-skip-${id}`}
+        plain
+        dimColor
+        onPress={() => (isMeeting ? void markMeeting($, e.m, day, 'skipped') : void setSkipped($, e.t.id, true))}
+      >
+        ✕
+      </Button>
+    </Box>
+  )
+}
+
+type DayView = {
+  snap: Snapshot | null
+  ms: MeetingsSnapshot | null
+  log: MeetingLog
+  g: ReturnType<typeof gameOf>
+  isMeetingsBusy: boolean
+  textLen: number
+  isShowingAll: boolean
+  isShowingDone: boolean
+  isShowingPast: boolean
+  isShowingHandled: boolean
+  pin: string
+  isTerminal: boolean
+}
+
+/** Done, skipped and earlier-today items, folded above the NOW marker. */
+function drawEarlier($: any, E: any, v: DayView, day: string, past: MeetingItem[], handled: MeetingItem[], markOf: (m: MeetingItem) => MeetingMark | undefined, now: number) {
   const { Box, Text, Button } = E
-  if (!ms) return <Text dimColor>{isBusy ? 'Reading your calendar…' : 'No calendar read yet.'}</Text>
-  const now = Date.now()
-  const markOf = (m: MeetingItem) => log[meetingKey(ms.day, m)]
-  const handled = ms.meetings.filter(m => markOf(m))
-  const past = ms.meetings.filter(m => !markOf(m) && isPast(m, now))
-  const upcoming = ms.meetings.filter(m => !markOf(m) && !isPast(m, now))
-  const unprepared = upcoming.filter(m => !m.hasPrep && m.role !== 'broadcast')
+  const { g, textLen } = v
+  const todosHandled = g.closed.length + g.skipped.length
   const doneCount = handled.filter(m => markOf(m)?.status === 'done').length
   const skippedCount = handled.length - doneCount
   return (
+    <Box key="earlier" flexDirection="column" gap={1}>
+      {past.length > 0 && (
+        <Button key="toggle-past-meetings" plain dimColor onPress={() => void update($, showPastMeetings, x => !x)}>
+          {v.isShowingPast ? '▾' : '▸'} {past.length} earlier today, not marked
+        </Button>
+      )}
+      {v.isShowingPast && past.map(m => MeetingCard($, E, m, day, textLen, now))}
+      {handled.length > 0 && (
+        <Button key="toggle-handled-meetings" plain dimColor onPress={() => void update($, showMeetingsHandled, x => !x)}>
+          {v.isShowingHandled ? '▾' : '▸'} {doneCount} meeting{doneCount === 1 ? '' : 's'} done{skippedCount ? ` · ${skippedCount} skipped` : ''}
+        </Button>
+      )}
+      {v.isShowingHandled && handled.map(m => MeetingCard($, E, m, day, textLen, now, markOf(m)))}
+      {todosHandled > 0 && (
+        <Button key="toggle-done" plain dimColor onPress={() => void update($, showDone, x => !x)}>
+          {v.isShowingDone ? '▾' : '▸'} {g.closed.length} done{g.skipped.length ? ` · ${g.skipped.length} skipped` : ''}
+        </Button>
+      )}
+      {v.isShowingDone &&
+        g.closed.map(t => (
+          <Box key={`c-${t.id}`} flexDirection="row" gap={1} paddingX={1}>
+            <Button key={`undo-${t.id}`} plain dimColor onPress={() => void toggleDone($, t.id)}>
+              ☑
+            </Button>
+            <Box flexGrow={1} flexShrink={1}>
+              <Text dimColor strikethrough>
+                {cut(t.text, textLen)}
+              </Text>
+            </Box>
+          </Box>
+        ))}
+      {v.isShowingDone &&
+        g.skipped.map(t => (
+          <Box key={`s-${t.id}`} flexDirection="row" gap={1} paddingX={1}>
+            <Button key={`unskip-${t.id}`} plain dimColor onPress={() => void setSkipped($, t.id, false)}>
+              ↺
+            </Button>
+            <Box flexGrow={1} flexShrink={1}>
+              <Text dimColor>skipped · {cut(t.text, textLen)}</Text>
+            </Box>
+          </Box>
+        ))}
+    </Box>
+  )
+}
+
+/** Today as one line: earlier items folded, NOW, the NEXT card, then one-line rows. */
+function drawDay($: any, E: any, v: DayView) {
+  const { Box, Text, Button } = E
+  const { snap, ms, log, g, textLen } = v
+  if (!snap) return <Text dimColor>Loading your to-dos…</Text>
+  if (snap.error) {
+    return (
+      <Box flexDirection="column" gap={1}>
+        <Text color={C.coral}>{snap.error}</Text>
+        <Button key="retry" onPress={() => void refresh($)}>
+          Retry
+        </Button>
+      </Box>
+    )
+  }
+  const now = Date.now()
+  const day = ms?.day ?? dayIn()
+  const all = ms?.meetings ?? []
+  const markOf = (m: MeetingItem) => log[meetingKey(day, m)]
+  const handled = all.filter(m => markOf(m))
+  const past = all.filter(m => !markOf(m) && isPast(m, now))
+  const upcoming = all.filter(m => !markOf(m) && !isPast(m, now))
+  const unprepared = upcoming.filter(m => !m.hasPrep && m.role !== 'broadcast')
+  const entries = sequence(upcoming, g.open)
+  const next = pickNext(entries, now, v.pin)
+  const rest = entries.filter(e => e !== next)
+  const shown = v.isShowingAll ? rest : rest.slice(0, ROWS_PEEK)
+  const nowLabel = hhmm(new Date(now).toISOString())
+  return (
     <Box flexDirection="column" gap={1}>
-      {ms.error ? (
+      {drawEarlier($, E, v, day, past, handled, markOf, now)}
+      {NowMark(E, nowLabel, v.isTerminal)}
+      {!ms ? <Text dimColor>{v.isMeetingsBusy ? 'Reading your calendar…' : 'No calendar read yet.'}</Text> : null}
+      {ms?.error ? (
         <Box flexDirection="column">
           <Text color={C.coral}>{cut(ms.error, 160)}</Text>
           <Button key="meetings-retry" plain onPress={() => void refreshMeetings($)}>
@@ -1176,28 +1305,18 @@ function drawMeetings(
           </Button>
         </Box>
       ) : null}
-      {!ms.error && upcoming.length === 0 ? <Text color={C.green}>No more meetings today.</Text> : null}
-      {(isShowingAll ? upcoming : upcoming.slice(0, LIST_PEEK)).map(m => MeetingCard($, E, m, ms.day, textLen, now))}
-      {upcoming.length > LIST_PEEK && (
-        <Button key="toggle-all-meetings" plain dimColor onPress={() => void update($, showAllMeetings, v => !v)}>
-          {isShowingAll ? '▴ show fewer' : `▸ ${upcoming.length - LIST_PEEK} more later today`}
+      {!next && ms && !ms.error ? <Text color={C.green}>Nothing left today. 🏆</Text> : null}
+      {next?.kind === 'meeting' ? MeetingCard($, E, next.m, day, textLen, now, undefined, true) : null}
+      {next?.kind === 'todo' ? TodoCard($, E, next.t, textLen, true) : null}
+      {shown.map(e => DayRow($, E, e, day, textLen))}
+      {rest.length > ROWS_PEEK && (
+        <Button key="toggle-all-rows" plain dimColor onPress={() => void update($, showAllRows, x => !x)}>
+          {v.isShowingAll ? '▴ show fewer' : `▸ ${rest.length - ROWS_PEEK} more later`}
         </Button>
       )}
-      {past.length > 0 && (
-        <Button key="toggle-past-meetings" plain dimColor onPress={() => void update($, showPastMeetings, v => !v)}>
-          {isShowingPast ? '▾' : '▸'} {past.length} earlier today, not marked
-        </Button>
-      )}
-      {isShowingPast && past.map(m => MeetingCard($, E, m, ms.day, textLen, now))}
-      {handled.length > 0 && (
-        <Button key="toggle-handled-meetings" plain dimColor onPress={() => void update($, showMeetingsHandled, v => !v)}>
-          {isShowingHandled ? '▾' : '▸'} {doneCount} done{skippedCount ? ` · ${skippedCount} skipped` : ''}
-        </Button>
-      )}
-      {isShowingHandled && handled.map(m => MeetingCard($, E, m, ms.day, textLen, now, markOf(m)))}
       {unprepared.length > 1 ? (
         <Box flexDirection="row">
-          <Button key="prep-day" variant="primary" onPress={() => askClaude($, prepDayPrompt(unprepared, ms.day))}>
+          <Button key="prep-day" plain onPress={() => askClaude($, prepDayPrompt(unprepared, day))}>
             ▶ Prep my day ({unprepared.length})
           </Button>
         </Box>
@@ -1214,13 +1333,12 @@ async function drawPanel($: any, e: any) {
   const isShowingDone = await read($, showDone)
   const ms = await read($, meetings)
   const isMeetingsBusy = await read($, meetingsBusy)
-  const isTodosOpen = await read($, todosOpen)
-  const isMeetingsOpen = await read($, meetingsOpen)
+  const isDayOpen = await read($, dayOpen)
+  const pin = await read($, pinned)
   const isShowingPast = await read($, showPastMeetings)
   const isShowingHandled = await read($, showMeetingsHandled)
   const log = await read($, meetingLog)
-  const isShowingAllTodos = await read($, showAllTodos)
-  const isShowingAllMeetings = await read($, showAllMeetings)
+  const isShowingAll = await read($, showAllRows)
   const cols = Math.max(24, (e.props as any)?.bodyColumns ?? e.viewport?.columns ?? 60)
   const isWidget = (e.props as any)?.placement === 'widget'
   const textLen = Math.max(40, cols * 2 - 12)
@@ -1245,34 +1363,17 @@ async function drawPanel($: any, e: any) {
   }
 
   const hasTodos = Boolean(snap && !snap.error)
-  const todoRight = hasTodos ? (g.started ? `${g.started} IN PROGRESS` : `+${XP_PER_TODO} XP EACH`) : ''
-  const meetRight = ms?.error && !ms.meetings.length
-    ? 'CALENDAR ERROR'
-    : nextMeeting
-      ? `NEXT ${nextMeeting.startLabel}${isMeetingsOpen ? '' : ` · ${cut(nextMeeting.title, 18).toUpperCase()}`}`
-      : ms
-        ? 'DONE FOR TODAY'
-        : ''
+  const dayRight = hasTodos ? `${ms ? meetingsLeft : '…'} MEETING${meetingsLeft === 1 ? '' : 'S'} · ${g.open.length} TO DO` : ''
+  const view: DayView = { snap, ms, log, g, isMeetingsBusy, textLen, isShowingAll, isShowingDone, isShowingPast, isShowingHandled, pin, isTerminal: (e as any).surface === 'terminal' }
 
   return (
     <Box flexDirection="column" gap={1}>
-      {/* The game: fed by both lists below */}
+      {/* The game: fed by to-dos and meetings alike */}
       {drawGame(E, g, meetingsLeft)}
 
-      {/* To do: open by default */}
-      {SectionToggle(E, 'toggle-todos', `TO DO · ${hasTodos ? g.open.length : '…'}`, todoRight, isTodosOpen, () => void update($, todosOpen, v => !v))}
-      {isTodosOpen && drawTodos($, E, snap, g, isShowingDone, isShowingAllTodos, textLen)}
-
-      {/* Today's meetings: open by default */}
-      {SectionToggle(
-        E,
-        'toggle-meetings',
-        `MEETINGS TODAY · ${ms ? meetingsLeft : '…'}`,
-        meetRight,
-        isMeetingsOpen,
-        () => void update($, meetingsOpen, v => !v),
-      )}
-      {isMeetingsOpen && drawMeetings($, E, ms, log, isShowingPast, isShowingHandled, isShowingAllMeetings, isMeetingsBusy, textLen)}
+      {/* Today: one line, open by default */}
+      {SectionToggle(E, 'toggle-today', 'TODAY', dayRight, isDayOpen, () => void update($, dayOpen, v => !v))}
+      {isDayOpen && drawDay($, E, view)}
 
       {/* Footer */}
       <Box flexDirection="row" gap={1} flexWrap="wrap" marginTop={1}>
