@@ -1086,7 +1086,7 @@ function MeetingCard($: any, E: any, m: MeetingItem, day: string, textLen: numbe
   const live = isLive(m, now)
   const past = isPast(m, now)
   const role = ROLE[m.role]
-  const needsPrep = !m.hasPrep && m.role !== 'broadcast' && !past
+  const needsPrep = !m.hasPrep && !past
   const title = cut(m.title, textLen)
   return (
     <Box
@@ -1354,7 +1354,7 @@ function drawDay($: any, E: any, v: DayView) {
   const handled = all.filter(m => markOf(m))
   const past = all.filter(m => !markOf(m) && isPast(m, now))
   const upcoming = all.filter(m => !markOf(m) && !isPast(m, now))
-  const unprepared = upcoming.filter(m => !m.hasPrep && m.role !== 'broadcast')
+  const unprepared = upcoming.filter(m => !m.hasPrep)
   const entries = sequence(upcoming, g.open)
   const next = pickNext(entries, now, v.pin)
   const rest = entries.filter(e => e !== next)
